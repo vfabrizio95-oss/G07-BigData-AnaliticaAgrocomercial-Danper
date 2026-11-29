@@ -2197,7 +2197,7 @@ Cómo se usan: si el sesgo sale negativo, el área de compras debería asegurar 
 
 En AWS, el tablero corre en Docker en el master, escucha solo en `127.0.0.1:3000` y se consulta por un túnel de Session Manager. Lee RDS con `grafana_lector` y conexión cifrada.
 
-El tablero incluye además el plan del año por mes con el ingreso real de los meses que ya llegaron, el **pronóstico vigente** de los 3 meses siguientes al último dato, el **último dato de ingreso a planta**, la **fecha hasta la que se entrenó el modelo**, el pronóstico frente al valor real de 2019–2024, el error de cada método por año, el estado del pipeline (última publicación, filas y fecha del último reporte GMML), el abastecimiento y los precios del GMML, las exportaciones de Danper y regionales, la producción y el ingreso a planta, los costos agrícolas por región y los precios del Mercado de Productores.
+El tablero incluye además el plan del año por mes con el ingreso real de los meses que ya llegaron, el **pronóstico vigente** de los 3 meses siguientes al último dato, el **último dato de ingreso a planta**, la **fecha hasta la que se entrenó el modelo**, el pronóstico frente al valor real de 2019–2024, el error de cada método por año, el estado del pipeline (última publicación, filas y fecha del último reporte GMML), el abastecimiento y los precios del GMML, las exportaciones de Danper y regionales, la producción y el ingreso a planta y los costos agrícolas por región. Al final, en una fila plegada, están los precios de abarrotes del Mercado de Productores de Santa Anita: forman parte de la dimensión de precios integrada, pero no incluyen alcachofa ni espárrago ni se usan en el modelo, por lo que se muestran solo como contexto.
 
 > **[FOTO GUARDADA] Figura 4.8.** Archivo `figura_4_8_tablero_aws.png`. Pie: *Figura 4.8. Tablero de Grafana en el cluster de AWS, consultado por un túnel de Session Manager: fila de KPI de abastecimiento, plan de ingreso 2025 con su banda de error y pronóstico frente al real 2019–2024.*
 
@@ -2210,6 +2210,22 @@ El tablero incluye además el plan del año por mes con el ingreso real de los m
 > **[FOTO GUARDADA] Figura 4.9 c)** Archivo `figura_4_9_c_ingesta.png`. Pie: *c) Log del servicio danper-ingesta: a los 60 s de subir los archivos a S3, la sincronización los detecta (184 archivos, 2 nuevos) y el pipeline los lleva por Bronze, Silver, Gold, el modelo (aplicar) y PostgreSQL en 272,9 s, sin intervención manual.*
 >
 > Título general: **Figura 4.9. Demostración de la carga incremental en AWS con datos simulados de ingreso a planta (marcados DEMO).**
+
+<!-- ACTUALIZADO (28/11/2026): regla y alcance de los datos sintéticos de la demostración -->
+
+**Datos sintéticos: regla, umbral y alcance.** La fuente oficial del ingreso a planta (Gerencia Regional de Agricultura de La Libertad) se publica una vez al año y aún no incluye 2025, de modo que con datos reales el modelo solo recibiría un dato nuevo por año. Para demostrar en vivo que el modelo ya entrenado reacciona a datos nuevos se usan datos sintéticos, generados con una regla documentada a partir de los datos reales (`scripts/generar_demo_agroindustria.py`):
+
+| Aspecto | Regla |
+|---|---|
+| Base real | Promedio del mismo mes en los 3 últimos años válidos de `agroindustria_mensual` (sin los años faltantes de la sección 4.3) |
+| Variación | Base × factor (1,1 en el portal) × una variación propia de cada cultivo y mes, entre 0,75 y 1,25, fija para el mismo cultivo y mes, por lo que la generación es reproducible |
+| Formato | El mismo de los Excel oficiales (cuadro 7 de alcachofa y 64 de espárrago), por lo que recorren el mismo pipeline que un archivo real |
+| Identificación | «DEMO» en el nombre del archivo y en su primera fila; se retiran con `infra/aws/retirar_demo.sh` |
+| Lotes | 2, 4 o 6 meses por carga, cada uno a continuación del anterior y sin cruzar de año |
+
+El umbral con el que se comparan es la banda del plan anual: el plan (promedio de 3 años) ± el WAPE histórico de cada cultivo (41,6 % en alcachofa y 29,7 % en espárrago). Como cada mes simulado queda entre 0,825 y 1,375 veces el plan, en espárrago los meses con variación mayor a 1,18 salen por encima de la banda y el panel del plan los muestra como desviación; en alcachofa, cuya banda es más ancha, quedan dentro.
+
+Los datos sintéticos **no se usan para entrenar** el modelo, que sigue entrenado con datos reales hasta 12/2024, **ni para calcular métricas** (la Tabla 4.3 usa solo los años reales 2019–2024) **ni para extraer conclusiones de negocio**. Entrenar con ellos sería circular, porque se generan con el mismo promedio de 3 años que sirve de línea base. Para la exposición, 2025 se completa con datos DEMO antes de la sesión, de modo que la demostración en vivo genera meses de 2026; el plan 2026 que se ve entonces se apoya en un 2025 simulado y demuestra el funcionamiento del sistema, no un plan real.
 
 > **[PENDIENTE OE3]** Agregar aquí la comparación de tiempos de la consulta de línea base (manual frente a plataforma) cuando el equipo la mida.
 
