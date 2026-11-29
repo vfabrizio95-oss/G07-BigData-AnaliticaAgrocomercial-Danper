@@ -3,7 +3,7 @@
 Corre en el master detrás de nginx (infra/aws/conf/nginx-danper.conf), que
 publica en la misma URL:
     /            tablero de Grafana (solo lectura, sin iniciar sesión)
-    /carga       subir un archivo nuevo o inyectar un dato de prueba (con contraseña)
+    /carga       subir archivos nuevos y descargar datos sintéticos (con contraseña)
     /estado      avance del pipeline con el último archivo recibido
     /api/estado  lo mismo en JSON, para un evaluador automático
 
@@ -33,6 +33,7 @@ import re
 import shutil
 import sys
 import time
+import zipfile
 
 from flask import (Flask, flash, jsonify, redirect, render_template, request,
                    send_file, session, url_for)
@@ -49,7 +50,8 @@ USUARIO = "admin"
 MAX_MB = 20          # por archivo
 MAX_ARCHIVOS = 10    # por carga
 MAX_TOTAL_MB = 60    # por carga (nginx admite hasta 65 MB)
-MESES_PRUEBA = (2, 4, 6)
+MESES_SINTETICOS = (1, 2, 3, 6, 12)
+HORA_PERU = timezone(timedelta(hours=-5))  # Perú no usa horario de verano
 GMML = re.compile(r"mercado-mayorista-de-lima-(\d{2})-(\d{2})-(\d{4})\.pdf$", re.IGNORECASE)
 PRODUCTORES = re.compile(r"mercado-mayorista-de-productores-(\d{2})-(\d{2})-(\d{4})\.pdf$",
                          re.IGNORECASE)
@@ -57,6 +59,81 @@ PRODUCTORES = re.compile(r"mercado-mayorista-de-productores-(\d{2})-(\d{2})-(\d{
 app = Flask(__name__)
 app.secret_key = os.urandom(32)  # un solo proceso (gunicorn -w 1): las sesiones no se pierden
 app.config["MAX_CONTENT_LENGTH"] = (MAX_TOTAL_MB + 1) * 1024 * 1024
+
+MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+CULTIVOS = {"ALCACHOFA": "Alcachofa", "ESPARRAGO": "Espárrago"}
+
+
+# ------------------------------------------------------------------ formato para las páginas
+@app.template_filter("hora_peru")
+def hora_peru(texto, formato="completo"):
+    """ISO en UTC -> hora de Perú: '28 nov 2026, 01:50:03' (completo), '01:50:03' (hora) o '28 nov 2026' (fecha)."""
+    try:
+        f = datetime.fromisoformat(texto).astimezone(HORA_PERU)
+    except (TypeError, ValueError):
+        return texto or "-"
+    hora, fecha = f"{f:%H:%M:%S}", f"{f.day} {MESES[f.month - 1]} {f.year}"
+    return {"hora": hora, "fecha": fecha}.get(formato, f"{fecha}, {hora}")
+
+
+@app.template_filter("etapa")
+def etapa(nombre):
+    """'Silver mercado_productores (1 archivo/s)' -> 'Silver Mercado de Productores (1 archivo)'."""
+    nombre = re.sub(r"\((\d+) archivo/s\)",
+                    lambda m: f"({m.group(1)} {'archivo' if m.group(1) == '1' else 'archivos'})", str(nombre))
+    nombre = nombre.replace("mercado_productores", "Mercado de Productores").replace("_", " ")
+    return nombre.replace("Modelo (aplicar)", "Modelo (se aplica)")
+
+
+@app.template_filter("mes")
+def mes(texto):
+    """'2025-01' o '2025-01-01' -> 'ene 2025'."""
+    try:
+        anio, numero = str(texto).split("-")[:2]
+        return f"{MESES[int(numero) - 1]} {anio}"
+    except (ValueError, IndexError):
+        return texto
+
+
+@app.template_filter("toneladas")
+def toneladas(valor):
+    try:
+        return f"{float(valor):,.0f}".replace(",", " ")
+    except (TypeError, ValueError):
+        return "-"
+
+
+@app.template_filter("duracion")
+def duracion(segundos):
+    """332.2 -> '5 min 32 s'."""
+    try:
+        total = round(float(segundos))
+    except (TypeError, ValueError):
+        return "-"
+    minutos, resto = divmod(total, 60)
+    return f"{minutos} min {resto} s" if minutos else f"{resto} s"
+
+
+@app.template_filter("cultivo")
+def cultivo(nombre):
+    return CULTIVOS.get(str(nombre).upper(), str(nombre).capitalize())
+
+
+@app.template_filter("archivo_corto")
+def archivo_corto(ruta):
+    """Ruta en datasets/ -> (tipo, descripción corta) para mostrar en /estado."""
+    nombre = str(ruta).rsplit("/", 1)[-1]
+    for patron, tipo in ((GMML, "GMML"), (PRODUCTORES, "Mercado de Productores")):
+        m = patron.search(nombre)
+        if m:
+            return tipo, f"Reporte del {m.group(1)}/{m.group(2)}/{m.group(3)}"
+    m = re.search(r"(ALCACHOFA|ESPARRAGO) (\d{4}) DEMO (\d{2})-(\d{2})", nombre, re.IGNORECASE)
+    if m:
+        meses = f"{MESES[int(m.group(3)) - 1]}–{MESES[int(m.group(4)) - 1]} {m.group(2)}"
+        return "Sintético", f"{cultivo(m.group(1))}, {meses}"
+    if nombre.lower().endswith(".xlsx"):
+        return "Ingreso a planta", nombre
+    return "Archivo", nombre
 
 
 # ------------------------------------------------------------------ AWS
@@ -187,8 +264,37 @@ def validar(fuente, ruta, nombre):
             raise ValueError("El Excel no tiene filas de ingreso a planta (cuadro 7 o 64) "
                              "con el formato de la fuente.")
         meses = sorted({f"{a}-{m:02d}" for a, m in zip(datos["anio"], datos["numero_mes"])})
-        return f"agroindustria/{nombre}", f"Ingreso a planta: {len(datos)} valores ({', '.join(meses[-4:])})"
+        tipo = "Datos sintéticos de ingreso a planta" if "DEMO" in nombre.upper() else "Ingreso a planta"
+        rango = meses[0] if len(meses) == 1 else f"{meses[0]} a {meses[-1]}"
+        return f"agroindustria/{nombre}", f"{tipo} ({rango})"
     raise ValueError("Fuente no admitida.")
+
+
+def abrir_zip(ruta, destino):
+    """Extrae los PDF y Excel de un .zip; devuelve [(nombre, ruta)]. Ignora carpetas y ocultos."""
+    try:
+        comprimido = zipfile.ZipFile(ruta)
+    except zipfile.BadZipFile as error:
+        raise ValueError("el .zip está dañado o no es un .zip.") from error
+    destino.mkdir()
+    extraidos = []
+    with comprimido:
+        for miembro in comprimido.infolist():
+            nombre = Path(miembro.filename).name
+            if miembro.is_dir() or nombre.startswith((".", "__")) or "__MACOSX" in miembro.filename:
+                continue
+            if len(extraidos) >= MAX_ARCHIVOS:
+                raise ValueError(f"el .zip tiene más de {MAX_ARCHIVOS} archivos.")
+            if miembro.file_size > MAX_MB * 1024 * 1024:
+                raise ValueError(f"{nombre} supera {MAX_MB} MB.")
+            nombre = limpiar_nombre(nombre)  # solo el nombre: nada fuera de la carpeta temporal
+            salida = destino / nombre
+            with comprimido.open(miembro) as origen, open(salida, "wb") as copia:
+                shutil.copyfileobj(origen, copia)
+            extraidos.append((nombre, salida))
+    if not extraidos:
+        raise ValueError("el .zip no tiene archivos PDF ni Excel.")
+    return extraidos
 
 
 def limpiar_nombre(nombre):
@@ -214,7 +320,7 @@ def carga():
     if not requiere_sesion():
         return render_template("ingresar.html")
     return render_template("carga.html", max_mb=MAX_MB, max_archivos=MAX_ARCHIVOS,
-                           max_total_mb=MAX_TOTAL_MB, meses_prueba=MESES_PRUEBA,
+                           max_total_mb=MAX_TOTAL_MB, meses_sinteticos=MESES_SINTETICOS,
                            demos=sorted(nombres_demo()))
 
 
@@ -244,31 +350,44 @@ def subir_archivo():
     if not archivos:
         flash("Elige al menos un archivo.", "error")
         return redirect(url_for("carga"))
-    if len(archivos) > MAX_ARCHIVOS:
-        flash(f"Se pueden subir hasta {MAX_ARCHIVOS} archivos por carga.", "error")
-        return redirect(url_for("carga"))
 
     aceptados, rechazados = [], []
     with TemporaryDirectory() as carpeta:
-        # Primero se validan todos; solo después se suben los válidos.
-        validos = []
+        # Se guardan en la carpeta temporal; un .zip (por ejemplo, el de datos
+        # sintéticos) se abre y cada archivo de adentro cuenta como uno más.
+        recibidos = []
         for archivo in archivos:
             try:
                 nombre = limpiar_nombre(archivo.filename)
                 ruta = Path(carpeta) / nombre
                 archivo.save(ruta)
+                if nombre.lower().endswith(".zip"):
+                    recibidos += abrir_zip(ruta, Path(carpeta) / f"zip-{len(recibidos)}")
+                else:
+                    recibidos.append((nombre, ruta))
+            except ValueError as error:
+                rechazados.append(f"{archivo.filename}: {error}")
+        if len(recibidos) > MAX_ARCHIVOS:
+            flash(f"Se pueden subir hasta {MAX_ARCHIVOS} archivos por carga "
+                  f"(contando los que vienen dentro de un .zip).", "error")
+            return redirect(url_for("carga"))
+
+        # Primero se validan todos; solo después se suben los válidos.
+        validos = []
+        for nombre, ruta in recibidos:
+            try:
                 # La fuente se reconoce por el tipo de archivo
                 if nombre.lower().endswith(".pdf"):
                     fuente = "abastecimiento"
                 elif nombre.lower().endswith(".xlsx"):
                     fuente = "agroindustria"
                 else:
-                    raise ValueError("tipo no admitido: solo PDF del GMML o Excel .xlsx "
-                                     "de ingreso a planta.")
+                    raise ValueError("tipo no admitido: solo PDF de MIDAGRI, Excel .xlsx "
+                                     "de ingreso a planta o un .zip con esos archivos.")
                 relativo, detalle = validar(fuente, ruta, nombre)
                 validos.append((ruta, relativo, detalle))
             except ValueError as error:
-                rechazados.append(f"{archivo.filename}: {error}")
+                rechazados.append(f"{nombre}: {error}")
         for ruta, relativo, detalle in validos:
             aceptados.append({"archivo": relativo, "detalle": detalle,
                               "destino": guardar(ruta, relativo)})
@@ -284,43 +403,34 @@ def subir_archivo():
     return redirect(url_for("pagina_estado"))
 
 
-@app.post("/carga/prueba")
-def inyectar_prueba():
+@app.post("/carga/sinteticos")
+def descargar_sinteticos():
+    """Genera los meses sintéticos siguientes y los entrega en un .zip para subirlos a mano.
+
+    No se sube nada: el .zip (o los Excel de adentro) se cargan después con el
+    formulario, como cualquier otro archivo. Los meses continúan desde el último
+    archivo DEMO ya cargado, así que descargar dos veces sin subir da lo mismo.
+    """
     if not requiere_sesion():
         return redirect(url_for("carga"))
     try:
-        cantidad = int(request.form.get("meses", "2"))
+        cantidad = int(request.form.get("meses", "3"))
     except ValueError:
-        cantidad = 2
-    if cantidad not in MESES_PRUEBA:
-        cantidad = 2
-    with TemporaryDirectory() as carpeta:
-        lineas = generar(carpeta, factor=1.1, continuar=True, nombres_previos=nombres_demo(),
-                         cantidad=cantidad)
-        archivos = []
-        for linea in lineas:
-            ruta, _, detalle = linea.partition(": ")
-            relativo = f"agroindustria/{Path(ruta).name}"
-            archivos.append({"archivo": relativo, "detalle": f"Simulado (DEMO): {detalle}",
-                             "destino": guardar(Path(ruta), relativo)})
-    registrar_carga(archivos, f"dato de prueba simulado ({cantidad} meses)")
-    flash("Dato de prueba enviado: " + ", ".join(a["archivo"] for a in archivos), "ok")
-    return redirect(url_for("pagina_estado"))
-
-
-@app.get("/carga/ejemplo/<cultivo>")
-def ejemplo(cultivo):
-    """Excel de ejemplo con los meses siguientes, para subirlo con el formulario."""
-    if not requiere_sesion():
-        return redirect(url_for("carga"))
-    cultivo = cultivo.upper()
-    if cultivo not in ("ALCACHOFA", "ESPARRAGO"):
-        return "Cultivo no válido", 404
+        cantidad = 3
+    if cantidad not in MESES_SINTETICOS:
+        cantidad = 3
     carpeta = TemporaryDirectory()
-    linea = generar(carpeta.name, factor=1.1, cultivos=[cultivo], continuar=True,
-                    nombres_previos=nombres_demo())[0]
-    ruta = Path(linea.partition(": ")[0])
-    respuesta = send_file(ruta, as_attachment=True, download_name=ruta.name)
+    lineas = generar(carpeta.name, factor=1.1, continuar=True, nombres_previos=nombres_demo(),
+                     cantidad=cantidad)
+    excels = [Path(linea.partition(": ")[0]) for linea in lineas]
+    m = re.search(r"(\d{4}) DEMO (\d{2})-(\d{2})", excels[0].name)
+    nombre_zip = (f"datos_sinteticos_{m.group(1)}_{m.group(2)}-{m.group(3)}.zip" if m
+                  else "datos_sinteticos.zip")
+    ruta_zip = Path(carpeta.name) / nombre_zip
+    with zipfile.ZipFile(ruta_zip, "w", zipfile.ZIP_DEFLATED) as comprimido:
+        for excel in excels:
+            comprimido.write(excel, excel.name)
+    respuesta = send_file(ruta_zip, as_attachment=True, download_name=nombre_zip)
     respuesta.call_on_close(carpeta.cleanup)
     return respuesta
 
