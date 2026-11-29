@@ -44,15 +44,18 @@ import config  # noqa: E402
 import estado  # noqa: E402
 from extractor_agroindustria import extraer_agroindustria  # noqa: E402
 from generar_demo_agroindustria import generar  # noqa: E402
+from extractor_agricola import extraer_datos_agricolas  # noqa: E402
 
 MODO = os.environ.get("DANPER_PORTAL_MODO", "aws")
 USUARIO = "admin"
 MAX_MB = 20          # por archivo
-MAX_ARCHIVOS = 10    # por carga
+MAX_ARCHIVOS = 15    # por carga (las 12 provincias de una campaña caben en una)
 MAX_TOTAL_MB = 60    # por carga (nginx admite hasta 65 MB)
 MESES_SINTETICOS = (1, 2, 3, 6, 12)
 HORA_PERU = timezone(timedelta(hours=-5))  # Perú no usa horario de verano
 GMML = re.compile(r"mercado-mayorista-de-lima-(\d{2})-(\d{2})-(\d{4})\.pdf$", re.IGNORECASE)
+# Producción provincial de la Gerencia Regional: "PROVINCIA VIRU_2025-2026.xlsx"
+PRODUCCION = re.compile(r"^PROVINCIA (.+)_(\d{4})-(\d{4})\.xlsx$", re.IGNORECASE)
 PRODUCTORES = re.compile(r"mercado-mayorista-de-productores-(\d{2})-(\d{2})-(\d{4})\.pdf$",
                          re.IGNORECASE)
 
@@ -131,6 +134,9 @@ def archivo_corto(ruta):
     if m:
         meses = f"{MESES[int(m.group(3)) - 1]}–{MESES[int(m.group(4)) - 1]} {m.group(2)}"
         return "Sintético", f"{cultivo(m.group(1))}, {meses}"
+    m = PRODUCCION.search(nombre)
+    if m:
+        return "Producción", f"{m.group(1).replace('_', ' ').title()}, campaña {m.group(2)}-{m.group(3)}"
     if nombre.lower().endswith(".xlsx"):
         return "Ingreso a planta", nombre
     return "Archivo", nombre
@@ -267,6 +273,23 @@ def validar(fuente, ruta, nombre):
         tipo = "Datos sintéticos de ingreso a planta" if "DEMO" in nombre.upper() else "Ingreso a planta"
         rango = meses[0] if len(meses) == 1 else f"{meses[0]} a {meses[-1]}"
         return f"agroindustria/{nombre}", f"{tipo} ({rango})"
+    if fuente == "produccion":
+        if cabecera != b"PK\x03\x04":
+            raise ValueError("Para la producción agrícola se espera un Excel .xlsx.")
+        m = PRODUCCION.search(nombre)
+        with TemporaryDirectory() as carpeta:
+            copia = Path(carpeta) / nombre
+            shutil.copyfile(ruta, copia)
+            try:
+                datos = extraer_datos_agricolas(Path(carpeta))
+            except Exception as error:  # formato distinto al de la fuente oficial
+                raise ValueError(f"El Excel no tiene el formato de la fuente: {error}") from error
+        if datos.empty:
+            raise ValueError("El Excel no tiene filas de producción con el formato de la "
+                             "Gerencia Regional de Agricultura.")
+        return (f"produccion/{nombre}",
+                f"Producción agrícola de {m.group(1).replace('_', ' ').title()}, "
+                f"campaña {m.group(2)}-{m.group(3)}")
     raise ValueError("Fuente no admitida.")
 
 
@@ -379,11 +402,14 @@ def subir_archivo():
                 # La fuente se reconoce por el tipo de archivo
                 if nombre.lower().endswith(".pdf"):
                     fuente = "abastecimiento"
+                elif nombre.lower().endswith(".xlsx") and PRODUCCION.search(nombre):
+                    fuente = "produccion"
                 elif nombre.lower().endswith(".xlsx"):
                     fuente = "agroindustria"
                 else:
                     raise ValueError("tipo no admitido: solo PDF de MIDAGRI, Excel .xlsx "
-                                     "de ingreso a planta o un .zip con esos archivos.")
+                                     "de producción o de ingreso a planta, o un .zip "
+                                     "con esos archivos.")
                 relativo, detalle = validar(fuente, ruta, nombre)
                 validos.append((ruta, relativo, detalle))
             except ValueError as error:
