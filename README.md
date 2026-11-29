@@ -147,6 +147,7 @@ Por eso, entre una regeneración y la siguiente, el inventario del repositorio p
 - `docs/reporte_escalabilidad_gold.md`: método, resultados e interpretación de las pruebas de escalabilidad y caché.
 - `docs/evidencia_mapreduce.md`: fases de MapReduce (map, combiner, shuffle y reduce) en el plan de Spark de una agregación de Gold, con sus métricas.
 - `docs/reporte_seguridad_plataforma.md`: diagnóstico de controles de seguridad.
+- `docs/despliegue_aws.md`: despliegue en AWS desde cero, etapa por etapa.
 
 ## 7. Requisitos previos e instalación
 
@@ -287,6 +288,31 @@ La fila incluye además el plan 2025 por mes, el pronóstico frente al valor rea
 **Demostración con el modelo:** `python scripts/generar_demo_agroindustria.py --salida /tmp/demo --factor 1.3` crea Excel **simulados** de ingreso a planta (enero y febrero del año siguiente al último dato, marcados "DEMO"). Al copiarlos a `datasets/agroindustria/` (en AWS: subirlos a `s3://<bucket>/datasets/agroindustria/`), el pipeline los lleva hasta Gold, aplica el modelo guardado y cambian "Último dato de ingreso a planta", el panel "Pronóstico vigente" y el real frente al plan. El script explica cómo retirarlos después. En AWS, la ingesta automática se activa una vez con `sudo bash infra/aws/activar_ingesta.sh`.
 
 **Portal público (AWS):** `sudo bash infra/aws/instalar_portal.sh` publica en una URL fija de CloudFront el tablero (`/`, solo lectura), la página de carga (`/carga`, con contraseña y el botón "Inyectar dato de prueba", que genera cada vez los dos meses siguientes) y el avance del pipeline (`/estado` y `/api/estado`). La prueba para el evaluador está en `docs/guia_evaluador.md`; los datos de prueba se retiran con `sudo bash infra/aws/retirar_demo.sh`.
+
+## 7.3 Despliegue en AWS
+
+La plataforma corre en una cuenta propia de AWS (región us-east-2) con los mismos scripts que en local. La guía completa, con los clics de la consola y los comandos, está en [docs/despliegue_aws.md](docs/despliegue_aws.md).
+
+| Pieza | En AWS |
+|---|---|
+| Cluster | 4 instancias EC2 `m7i-flex.large` (1 master y 3 workers) con Hadoop 3.3.6 (HDFS y YARN) y Spark 3.5.1, instaladas con `infra/aws/instalar_nodo.sh` |
+| Datos de origen | Bucket S3 privado (`datasets/`, 181 archivos) |
+| Capa de consumo | Amazon RDS for PostgreSQL 16, sin acceso público y con SSL obligatorio |
+| Contraseñas | Parameter Store (SecureString); ningún archivo del repositorio las contiene |
+| Ingesta | Servicio `danper-ingesta`: copia de S3 cada minuto los archivos nuevos y corre el pipeline |
+| Tablero y portal | Grafana y el portal Flask detrás de nginx y Amazon CloudFront, en una URL fija con HTTPS |
+| Administración | Solo Session Manager: sin claves SSH ni puertos de administración abiertos |
+
+Tiempos medidos en el cluster:
+
+| Corrida | Tiempo |
+|---|---|
+| Completa, desde los 181 archivos (Bronze, Silver, Gold, modelo y PostgreSQL) | 1 844 s |
+| Incremental con un reporte nuevo del GMML | 215,9 s |
+| Dos meses sintéticos de ingreso a planta, pasando por el modelo | 272,9 s |
+| Tres reportes reales de MIDAGRI subidos juntos desde el portal | 332,2 s |
+
+Las métricas del modelo en el cluster son idénticas a las del entorno local.
 
 ## 8. Verificación del almacenamiento HDFS
 
@@ -431,12 +457,24 @@ Paralelismo creciente con ×1000:
 
 - Con 1 000 veces más datos el tiempo crece unas 7 veces (4,8 → 32,4 s). En volúmenes pequeños domina el costo fijo de Spark (planificación y tareas); desde ×100 el trabajo real crece con el volumen, como muestra el tiempo de executors.
 - Repartir el trabajo acelera 2,6× con 4 núcleos. De 4 a 8 hilos no mejora porque el equipo tiene 4 núcleos físicos (hyperthreading) y un solo disco y DataNode.
-- **Esta es una validación local del método.** Las cifras finales se toman en el cluster AWS con el mismo script, variando 1, 2 y 3 workers:
+- Esta es la validación local del método; la escalabilidad horizontal se midió en el cluster de AWS.
+
+**Resultados en el cluster de AWS** (26/11/2026; 3 workers `m7i-flex.large` de 2 vCPU y 8 GB, un executor de 2 núcleos y 4 GB por worker, HDFS con replicación 2):
 
 ```bash
 DANPER_SPARK_MASTER=yarn python scripts/prueba_escalabilidad.py \
-    --factores 1 10 100 1000 --executores 1 2 3 --entorno aws
+    --factores 1000 --executores 1 2 3 --entorno aws
 ```
+
+| Workers | Tiempo con ×1000 (mediana) | Aceleración | Eficiencia |
+|---:|---:|---:|---:|
+| 1 | 56,0 s | 1,0× | 100 % |
+| 2 | 33,8 s | 1,66× | 83 % |
+| 3 | 24,0 s | 2,34× | 78 % |
+
+- Con ×1000, el tiempo baja de 56,0 a 24,0 s al pasar de 1 a 3 workers, con las mismas 11 208 000 filas de salida. El tiempo de executors casi no cambia (102 a 109 s): el trabajo es el mismo y se reparte entre más máquinas; lo que falta para llegar a 3,0× es coordinación de YARN y shuffle por la red.
+- Con 3 workers (6 núcleos) el cluster supera a la mejor configuración local (31,0 s con 4 núcleos), porque cada worker aporta núcleos físicos, disco y DataNode propios.
+- Con volumen creciente y 3 workers: ×1 5,5 s, ×10 7,1 s, ×100 13,1 s y ×1000 24,0 s. El detalle está en `docs/reporte_escalabilidad_gold.md`.
 
 **Cómo se ejecuta en el cluster AWS**
 
@@ -445,10 +483,8 @@ DANPER_SPARK_MASTER=yarn python scripts/prueba_escalabilidad.py \
 | Dónde corre el script | La misma PC | El master, que también aloja el driver de Spark, el ResourceManager de YARN, el NameNode y el History Server |
 | Qué se varía | Hilos de una máquina (`--nucleos 1 2 4 8` → `local[n]`) | Workers que trabajan (`--executores 1 2 3` → `spark.executor.instances`, sin asignación dinámica) |
 | Quién ejecuta las tareas | Hilos del mismo proceso | Executors en los workers (NodeManager), cada uno con los núcleos y la memoria de una máquina (`spark.executor.cores` y `spark.executor.memory` en `spark-defaults.conf`), para que 1, 2 o 3 executors equivalgan a 1, 2 o 3 workers |
-| Datos | HDFS de un nodo | HDFS con 2 o 3 DataNodes y `dfs.replication=2`; las réplicas ×F se generan una vez en el cluster |
+| Datos | HDFS de un nodo | HDFS con 3 DataNodes y `dfs.replication=2`; las réplicas ×F se generan una vez en el cluster |
 | Evidencia | CSV con `entorno=local` | CSV con `entorno=aws`; cada escenario aparece como una aplicación separada en la interfaz de YARN (puerto 8088, solo por túnel) y en el Spark History Server, con las tareas que corrió cada worker |
-
-Lo que se espera ver en AWS es que, con ×1000, el tiempo baje al pasar de 1 a 2 y 3 workers, porque el map y el reduce se reparten entre más máquinas. A diferencia de la PC local, cada worker agrega núcleos físicos, disco y DataNode propios.
 
 Generar las réplicas es un paso aparte (se registra en el CSV con fase `generacion`): ×1000 tarda 51 s y ocupa 238 MB en HDFS. Los datos replicados solo se usan para medir rendimiento; no entran en el análisis ni en el modelo.
 
@@ -540,6 +576,8 @@ El diagnóstico de seguridad se encuentra en:
 
 Se verificaron permisos básicos en HDFS y se identificaron limitaciones relacionadas con autenticación y cifrado.
 
+En AWS se agregaron estos controles: contraseñas en Parameter Store cifradas con KMS; base de datos sin acceso público, con SSL obligatorio y usuarios de mínimo privilegio (`etl_escritor` publica, `grafana_lector` solo lee); bucket sin acceso público y cifrado; máquinas administradas solo por Session Manager; y un único puerto abierto (80 en el master), que solo admite tráfico de CloudFront y exige una cabecera secreta. La página de carga pide usuario y contraseña y valida cada archivo antes de subirlo.
+
 El entorno académico utiliza una configuración que no debe asumirse equivalente a una infraestructura empresarial segura.
 
 Para una implementación productiva se recomienda fortalecer los controles de acceso, las credenciales y la protección de datos almacenados y transmitidos.
@@ -550,11 +588,11 @@ El repositorio permite consultar los scripts, notebooks y reportes técnicos del
 
 El 17/11/2026 se reconstruyó el pipeline completo desde los datasets originales en un entorno nuevo (Ubuntu 24.04): los 180 archivos coincidieron con el inventario por SHA-256 y se obtuvieron los mismos resultados documentados en Bronze (180 archivos), Silver (11 tablas, 79 498 filas) y Gold (26/26).
 
+Después se agregaron la carga incremental con tabla de control por SHA-256, la orquestación de punta a punta (`scripts/run_pipeline.py`) y el despliegue en un cluster de AWS con 4 máquinas, reproducible con `docs/despliegue_aws.md`.
+
 Pendiente:
 
 1. Procedimiento de obtención de los datasets originales y condiciones de reutilización de cada fuente.
-2. Carga incremental (datos nuevos sin reprocesar todo) y orquestación de punta a punta.
-3. Despliegue en un cluster distribuido.
 
 ## 18. Repositorio y documentación
 
