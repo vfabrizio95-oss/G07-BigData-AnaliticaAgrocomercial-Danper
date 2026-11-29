@@ -123,3 +123,138 @@ reenvío de puerto al master.
 
    Debe mostrar 3 DataNodes vivos, HDFS `HEALTHY`, 3 NodeManagers con 6 GB y 2
    núcleos cada uno, y la prueba Spark Pi con executors en los 3 workers.
+
+## 6. Base de datos, corrida completa y escalabilidad
+
+Todo en el master.
+
+1. **Preparar RDS** (crea `etl_escritor`, `grafana_lector` y los esquemas
+   `gold` y `gold_staging`, con SSL obligatorio):
+
+   ```bash
+   sudo bash infra/aws/preparar_rds.sh
+   ```
+
+2. **Corrida completa** como usuario `danper` (unos 30 minutos la primera vez):
+
+   ```bash
+   sudo -iu danper
+   cd /opt/danper-repo
+   source infra/aws/entorno_aws.sh
+   bash infra/aws/sincronizar_datasets.sh
+   python scripts/run_pipeline.py
+   ```
+
+3. **Escalabilidad** (opcional; sigue como `danper`):
+
+   ```bash
+   DANPER_SPARK_MASTER=yarn python scripts/prueba_escalabilidad.py \
+       --prueba escalabilidad --factores 1000 --executores 1 2 3 --entorno aws
+   ```
+
+   Los resultados se agregan a `reportes/escalabilidad/escalabilidad.csv`
+   (ver `docs/reporte_escalabilidad_gold.md`).
+
+## 7. Modelo, ingesta automática y tablero
+
+1. **Entrenar y guardar el modelo una sola vez** (como `danper`, con
+   `entorno_aws.sh` cargado). Queda en HDFS y después solo se aplica:
+
+   ```bash
+   spark-submit scripts/modelo_abastecimiento.py
+   exit
+   ```
+
+2. **Ingesta automática:** crea el servicio `danper-ingesta`, que copia de S3
+   cada minuto los archivos nuevos y corre el pipeline con ellos.
+
+   ```bash
+   sudo bash infra/aws/activar_ingesta.sh
+   journalctl -u danper-ingesta -f      # ver lo que hace (Ctrl+C para salir)
+   ```
+
+3. **Grafana** en Docker, conectado a RDS con `grafana_lector` y SSL:
+
+   ```bash
+   sudo bash infra/aws/iniciar_grafana.sh
+   ```
+
+   Escucha solo en `127.0.0.1:3000` del master. Antes de la etapa 8 se ve con
+   un túnel desde la PC (AWS CLI y el plugin de Session Manager instalados):
+
+   ```bash
+   aws ssm start-session --target <id-master> \
+       --document-name AWS-StartPortForwardingSession \
+       --parameters portNumber=3000,localPortNumber=3000
+   ```
+
+## 8. Portal público en CloudFront
+
+1. **IP elástica** (`EC2 → Direcciones IP elásticas → Asignar`), asociada al
+   master. Así su nombre DNS público no cambia al apagarlo y encenderlo.
+2. Agregar el grupo de seguridad **`danper-web`** (etapa 1) al master, además
+   de `danper-cluster`.
+3. Crear el parámetro **`/danper/portal/clave`** (etapa 4) y actualizar
+   `danper-master-politica` con el `politica_master.json` vigente (permite
+   `s3:PutObject` en `datasets/`).
+4. **Instalar el portal** en el master:
+
+   ```bash
+   cd /opt/danper-repo && sudo git pull
+   sudo bash infra/aws/instalar_portal.sh
+   sudo cat /etc/danper/origen_cloudfront     # secreto para el paso 5; no compartirlo
+   ```
+
+5. **CloudFront** (`CloudFront → Crear distribución`):
+   - Origen: **otro origen**, el DNS público de la IP elástica
+     (`ec2-x-x-x-x.us-east-2.compute.amazonaws.com`), **solo HTTP**, puerto 80,
+     tiempo de espera de respuesta de 60 s.
+   - Encabezado personalizado del origen: `X-Danper-Origen` con el valor del
+     paso 4.
+   - Comportamiento: redirigir HTTP a HTTPS, todos los métodos
+     (GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE), política de caché
+     **CachingDisabled** y de solicitudes al origen **AllViewer**.
+   - Sin WAF (tiene costo); nombre `danper-portal`.
+6. Cuando la distribución esté **Implementada**, completar la instalación con
+   su dominio:
+
+   ```bash
+   sudo bash infra/aws/instalar_portal.sh --dominio <distribucion>.cloudfront.net
+   ```
+
+7. Probar `https://<distribucion>.cloudfront.net/` (tablero),
+   `/carga` (usuario `admin` y la contraseña de `/danper/portal/clave`) y
+   `/estado`. La prueba completa está al inicio del README.
+
+Pedir el DNS público del master sin pasar por CloudFront debe responder 403:
+nginx rechaza las peticiones que no traen el encabezado secreto.
+
+## Actualizar el código en el cluster
+
+Después de un `git push` a la rama desplegada:
+
+```bash
+# en el master
+sudo -iu danper git -C /opt/danper-repo pull
+sudo systemctl restart danper-portal danper-ingesta
+# en cada worker, solo si cambiaron scripts/ o infra/
+sudo -iu danper git -C /opt/danper-repo pull
+```
+
+Un cambio en el tablero (`dashboard/grafana/dashboards/danper.json`) se carga
+solo en unos 30 segundos; uno en el portal (`web/`) necesita reiniciar
+`danper-portal`.
+
+## Apagar, encender y retirar
+
+- **Apagar:** `EC2 → Instancias → seleccionar las 4 → Detener`. HDFS, la tabla
+  de control, el modelo y los servicios se conservan. RDS se puede detener
+  aparte (AWS la vuelve a encender a los 7 días).
+- **Encender:** iniciar las 4 instancias; los servicios de Hadoop, la ingesta,
+  el portal y Grafana arrancan solos. La URL de CloudFront no cambia.
+- **Retirar los datos sintéticos** después de la evaluación: borrar en la
+  consola de S3 los archivos con `DEMO` de `datasets/agroindustria/` y
+  ejecutar `sudo bash infra/aws/retirar_demo.sh` en el master.
+- **Al terminar el curso:** deshabilitar y borrar la distribución de
+  CloudFront, liberar la IP elástica (cobra mientras no esté asociada a una
+  instancia encendida), terminar las instancias y borrar RDS y el bucket.
