@@ -163,6 +163,8 @@ Anexo C. Diccionario de datos del proyecto
 
 Anexo D. Repositorio
 
+Anexo E. Acceso a la plataforma en vivo
+
 Referencias
 
 <!-- Página 4 del PDF -->
@@ -256,8 +258,8 @@ Con la finalidad de evaluar el avance del proyecto, se realizó un seguimiento d
 | Pipeline incremental y orquestación | No prevista | `run_pipeline.py` lleva un archivo nuevo de Bronze a PostgreSQL. Con `--vigilar` revisa la carpeta de datos cada 60 s. | Un reporte GMML nuevo llegó de Bronze a PostgreSQL en 2 min 22 s (18/11/2026). |
 | Modelo analítico | 10 | Modelo inicial de regresión lineal (Semana 7) y modelo definitivo con Spark MLlib (GBT, Random Forest y regresión lineal) para el ingreso de materia prima a planta. | Ningún modelo supera a la línea base estacional (WAPE 36,9 %); se reporta tal cual (sección 4.3). |
 | Optimización del procesamiento | 11 | Prueba de caché reproducible con `scripts/prueba_escalabilidad.py`. | Con 1 000 veces el volumen, la caché reduce 90 % el tiempo de las consultas repetidas (sección 3.6). |
-| Evaluación de escalabilidad | No diferenciada en el cronograma original | Prueba local con réplicas ×1 a ×1000 y de 1 a 8 hilos, con métricas de Spark. | Reemplaza a la prueba anterior, que no tenía respaldo en el código (sección 3.7). La medición con 1, 2 y 3 workers se hará en AWS. |
-| Capa de consumo | 12 | Gold publicado en PostgreSQL (29 tablas) y tablero en Grafana con 5 KPI de abastecimiento. | El tablero se actualiza solo cada 5 s (sección 4.4). |
+| Evaluación de escalabilidad | No diferenciada en el cronograma original | Prueba local con réplicas ×1 a ×1000 y de 1 a 8 hilos, con métricas de Spark. | Reemplaza a la prueba anterior, que no tenía respaldo en el código (sección 3.7). El 26/11/2026 se midió en AWS con 1, 2 y 3 workers: con 3, el trabajo fue 2,34 veces más rápido (Tabla 3.8). |
+| Capa de consumo | 12 | Gold publicado en PostgreSQL (30 tablas) y tablero en Grafana con 5 KPI de abastecimiento. | El tablero se actualiza solo cada 5 s (sección 4.4). |
 | Despliegue en la nube | No prevista | Scripts de instalación y configuración del cluster preparados y probados en contenedores. Entre el 25 y el 26/11/2026 se creó en AWS la infraestructura base: red privada, bucket S3 con los 181 archivos, roles de acceso, base de datos RDS PostgreSQL y contraseñas cifradas en Parameter Store (secciones 2.4 y 3.8). El 26/11/2026 se lanzó el cluster de 4 instancias EC2 (1 master y 3 workers) con Hadoop y Spark sobre YARN, se ejecutó la corrida completa (1 844 s), una carga incremental (215,9 s) y la prueba de escalabilidad con 1, 2 y 3 workers (secciones 3.2 y 3.7). | Las métricas del modelo en el cluster son idénticas a las del entorno local. El 27/11/2026 se levantó Grafana en el master, conectado a RDS y consultado por un túnel de Session Manager, y se ensayó la demostración: un archivo subido a S3 llegó al tablero, pasando por el modelo, en 272,9 s (secciones 3.2 y 4.4). Entre el 27 y el 28/11/2026 el tablero y un portal de carga quedaron publicados en una URL fija de CloudFront; tres reportes reales subidos juntos desde el portal llegaron al tablero en una sola corrida de 332,2 s (sección 4.4). |
 
 ### 0.3. Riesgos y mitigación
@@ -517,25 +519,30 @@ Silver | → | Gold.
 | 19/11/2026 | Cambiar la variable objetivo del modelo al ingreso mensual de materia prima a planta y usar Spark MLlib | Producción mensual 2025 con scikit-learn | La producción solo tenía un año válido; el ingreso a planta tiene 15 años y se relaciona con la decisión de compra de Danper | Validación hacia adelante 2019–2024; resultado honesto frente a la línea base. |
 | 20/11/2026 | Rehacer la prueba de escalabilidad con un script versionado y réplicas que no se fusionan | Conservar las cifras anteriores | Las cifras anteriores no estaban respaldadas por código y las réplicas colapsaban en las agregaciones | Resultados reproducibles en `reportes/escalabilidad/`. |
 | 23/11/2026 | Publicar en PostgreSQL vía un esquema de staging en una sola transacción | Vaciar y recargar cada tabla | El tablero no debe mostrar tablas vacías durante una publicación | Grafana ve siempre una versión completa: la anterior o la nueva. |
+| 25/11/2026 | Cambiar la ruta de despliegue de A (on-premise) a B (nube) | Mantener la ruta A en un solo equipo | La prueba local mostró el límite de una máquina (sin mejora de 4 a 8 hilos) y la escalabilidad horizontal solo puede medirse con varios nodos; además, en la nube el docente puede revisar la plataforma en vivo sin instalar nada. El costo lo cubren los créditos del plan gratuito de AWS | La portada declara la ruta Nube. El mismo código se ejecuta en local y en AWS cambiando solo variables de entorno |
 | 25/11/2026 | Desplegar en un cluster propio en Amazon EC2 | Amazon EMR | La cuenta del plan gratuito de AWS no permite EMR; un cluster propio demuestra HDFS y YARN con los mismos scripts | Cluster de 1 master y 3 workers con HDFS (replicación 2) y Spark sobre YARN; el pipeline corrió sin cambios en el código, solo con variables de entorno. |
 | 25/11/2026 | Guardar las contraseñas en SSM Parameter Store (SecureString) | AWS Secrets Manager | El proyecto no requiere rotación automática y Parameter Store no tiene costo | Ninguna contraseña queda en archivos del servidor ni del repositorio. |
 | 26/11/2026 | Desplegar en la región us-east-2 (Ohio) | us-east-1 (N. Virginia), prevista al inicio | El proyecto del plan gratuito de AWS quedó asignado a us-east-2 y no permite otras regiones | Se corrigió la región en la política IAM del master y en los scripts (commit `34192dd`). |
 | 26/11/2026 | Amazon RDS for PostgreSQL 16 en la capa gratuita | Aurora PostgreSQL; PostgreSQL instalado en el master | Aurora no entra en la capa gratuita; RDS separa la base del cluster, que se detiene entre sesiones, y mantiene la versión 16 usada en el proyecto | El tablero y el pipeline se conectan a una base que no se apaga con el cluster. |
+| 26/11/2026 | Red sin NAT Gateway: máquinas en subredes públicas sin puertos abiertos y base de datos en subredes privadas | Máquinas en subredes privadas con NAT Gateway | El NAT Gateway cobra por hora (unos US$ 32 al mes); con grupos de seguridad sin reglas de entrada desde internet se logra el mismo aislamiento | Las máquinas descargan programas por el Internet Gateway y leen S3 por un endpoint privado sin costo. |
+| 26/11/2026 | Instancias EC2 `m7i-flex.large` (2 vCPU, 8 GB) | `t3.small`, `t3.micro` y `c7i-flex.large` (1 a 4 GB) | Es el único tipo de la capa gratuita con memoria suficiente para un executor de Spark de 4 GB por worker | Se mantiene la configuración de YARN y Spark preparada para el cluster. |
 | 27/11/2026 | Guardar el modelo entrenado (`PipelineModel`) y aplicarlo con `transform()` a cada carga nueva | Reentrenar el modelo en cada carga | Entrenar es caro y no debe hacerse en la sustentación; un modelo ya entrenado se aplica en segundos a los datos nuevos | La etapa "Modelo (aplicar)" de `run_pipeline.py` tarda unos 43 s en el cluster y el resultado llega al tablero sin reentrenar. |
 | 27/11/2026 | Ingesta automática desde S3 con el servicio `danper-ingesta` | Ejecutar el pipeline a mano después de cada carga; página web de carga | Subir un archivo al bucket desde la consola no dispara el pipeline por sí solo; un servicio que vigila S3 lo automatiza sin crear recursos nuevos | Basta subir el archivo al bucket: en unos 5 minutos llega al tablero. Una página web de carga queda como trabajo futuro. |
 | 27/11/2026 | Ver Grafana, YARN y el Spark History Server por túneles de Session Manager, con un usuario IAM que solo puede abrir túneles al master | Abrir los puertos 3000, 8088 y 18080 a internet o a la IP del equipo | La API de YARN permite enviar trabajos sin autenticación; con el túnel ningún puerto queda expuesto | Usuario `danper-tunel` con la política `infra/aws/iam/politica_tunel.json`. |
 | 27/11/2026 | Publicar el tablero y una página de carga en una URL fija de Amazon CloudFront, delante de nginx en el master | Túnel de Session Manager también para el docente; balanceador de carga (ELB); abrir el puerto 80 a internet | El docente no tiene cuenta de AWS. CloudFront da HTTPS y una URL fija sin costo en la capa gratuita, y el master solo acepta tráfico que viene de CloudFront | Tablero en solo lectura sin iniciar sesión; carga de datos con usuario y contraseña; YARN y Spark siguen solo por túnel |
 | 28/11/2026 | Entregar los datos sintéticos como descarga (`.zip`) y subirlos con el mismo formulario que los archivos reales | Un botón que los genera y los carga directamente | La demostración debe recorrer el mismo camino que un archivo real y dejar claro qué se sube | Una sola zona de carga para archivos reales y sintéticos, que también acepta `.zip` |
 | 28/11/2026 | Llevar la tabla del Mercado de Productores a una fila plegada al final del tablero | Mantenerla junto a los costos agrícolas | Son precios de abarrotes, sin alcachofa ni espárrago, y no entran al modelo | El tablero empieza por abastecimiento y pronóstico; la tabla sigue integrada como contexto de precios |
-| 26/11/2026 | Red sin NAT Gateway: máquinas en subredes públicas sin puertos abiertos y base de datos en subredes privadas | Máquinas en subredes privadas con NAT Gateway | El NAT Gateway cobra por hora (unos US$ 32 al mes); con grupos de seguridad sin reglas de entrada desde internet se logra el mismo aislamiento | Las máquinas descargan programas por el Internet Gateway y leen S3 por un endpoint privado sin costo. |
-| 26/11/2026 | Instancias EC2 `m7i-flex.large` (2 vCPU, 8 GB) | `t3.small`, `t3.micro` y `c7i-flex.large` (1 a 4 GB) | Es el único tipo de la capa gratuita con memoria suficiente para un executor de Spark de 4 GB por worker | Se mantiene la configuración de YARN y Spark preparada para el cluster. |
+| 29/11/2026 | Demostración en vivo en dos partes: la campaña agrícola 2025–2026 real y, para el modelo, meses sintéticos de ingreso a planta generados en vivo desde enero de 2025 | Completar 2025 con datos sintéticos antes de la exposición; solo un reporte del GMML | La plantilla no admite datos sintéticos en el análisis; precargarlos dejaría meses simulados en el tablero como si fueran reales. La campaña 2025–2026 es el dato real más reciente del lado del abastecimiento, y el ingreso a planta de 2025 aún no se publica | Silver lee varias campañas (año desde el nombre del archivo y sin meses repetidos), el portal acepta los Excel de producción y el tablero suma la señal «Oferta en campo frente al año anterior» |
+| 29/11/2026 | Tablero centrado en los indicadores: selector de mes para el plan y el WAPE, gráfico de sesgo por año y paneles secundarios en filas plegadas | Dejar los 30 paneles abiertos; borrar los secundarios | Cada indicador debe tener quién lo mira y qué decide (sección 4.4); los paneles sin decisión asociada distraían | La primera pantalla muestra solo lo que usa Compras y Planeamiento; los demás paneles se conservan plegados para consulta y para mostrar el pipeline |
 
 
 # 1. La empresa, el problema y la línea base
 
 ### 1.1. Resumen ejecutivo
 
-Danper Trujillo S.A.C. es una empresa agroindustrial ubicada en el distrito de Moche, provincia de Trujillo, que desarrolla actividades agrícolas, de procesamiento y comercialización de frutas y hortalizas. La empresa opera en un entorno en el que la producción, los precios, los costos agrícolas y las condiciones del mercado nacional e internacional presentan variaciones según el producto, la zona y el periodo. El proyecto propone desarrollar una plataforma de Big Data y Analítica Agrocomercial que integre datos públicos procedentes de MIDAGRI, INEI, SISAP/EMMSA y otras fuentes institucionales sobre producción agrícola, precios en chacra, costos de producción, abastecimiento mayorista, actividad agroindustrial y exportaciones. La solución permitirá analizar de manera conjunta estas variables, identificar tendencias y desarrollar modelos predictivos que apoyen la planificación del abastecimiento y la comercialización, principalmente para espárrago y alcachofa, complementando el análisis con arándano, palta y uva. El valor esperado para Danper es disponer de información agrocomercial integrada que permita detectar con mayor anticipación zonas, productos y periodos con condiciones favorables o riesgosas para la toma de decisiones.
+<!-- ACTUALIZADO (29/11/2026): resumen reescrito al cierre, con los resultados -->
+
+Danper Trujillo S.A.C., agroindustria de Moche (La Libertad), compra a proveedores terceros parte del espárrago y la alcachofa que procesa, y debe decidir con meses de anticipación cuánta materia prima asegurar: en 2023 compró solo el 83,2 % de la alcachofa planificada. La información para esa decisión está dispersa en seis fuentes públicas. El proyecto construyó una plataforma de Big Data que integra producción, precios, costos, abastecimiento mayorista, agroindustria y exportaciones (181 archivos de MIDAGRI, la Gerencia Regional de Agricultura, INEI y SUNAT) en un data lake de tres capas sobre Hadoop y Spark, desplegado en un cluster de 4 máquinas en AWS que carga cada archivo nuevo de forma automática y lo publica en un tablero de Grafana en unos 5 minutos. Sobre 15 años de ingreso de materia prima a planta, se comparó un método estacional simple con tres modelos de Spark MLlib en validación 2019–2024: ningún modelo superó al método simple (WAPE 36,9 %), y todos subestimaron el volumen anual entre 10 % y 23 %. Ese hallazgo es el principal valor para Danper: planificar solo con la historia lleva a comprar menos de lo que llega, por lo que se recomienda asegurar los compromisos firmes por el plan base y volumen flexible hasta el límite superior de su banda de error, que cubrió el ingreso real en 8 de 11 campañas, y cerrar antes de agosto la compra de alcachofa, que concentra el 74 % de su ingreso entre agosto y octubre.
 
 ### 1.2. La empresa y su contexto
 
@@ -658,6 +665,10 @@ Integrar, hasta la Semana 7, las seis dimensiones agrocomerciales consideradas e
 
 Desarrollar y evaluar, hasta la Semana 14, un modelo predictivo para una variable agrocomercial relevante, como producción, precio o volumen exportado, que obtenga un error menor que un modelo base de referencia, utilizando métricas como MAE, RMSE o MAPE según corresponda.
 
+<!-- ACTUALIZADO (29/11/2026) -->
+
+*Precisión al cierre:* la variable elegida fue el ingreso mensual de materia prima a planta, pronosticado con 3 meses de anticipación, y la métrica principal, el WAPE, que no se distorsiona en los meses de poco ingreso como el MAPE (sección 4.3). El cumplimiento se evalúa en la sección 6.2.
+
 ## Objetivo específico 3
 
 Implementar, hasta la Semana 14, una capa de consumo con indicadores y visualizaciones que permita consultar información por producto, zona y periodo, buscando reducir al menos en 70 % el tiempo necesario para elaborar la consulta agrocomercial definida en la línea base del proyecto.
@@ -668,11 +679,11 @@ Alcance
 
 <!-- Página 17 del PDF -->
 
-El proyecto se enfocará en el análisis agrocomercial de productos agrícolas vinculados a Danper Trujillo S.A.C. en la región La Libertad. Para la información agrícola territorial se utilizará como periodo principal la campaña 2024–2025, mientras que 2025 será el año de referencia para las fuentes complementarias que dispongan de información anual.
+<!-- ACTUALIZADO (29/11/2026) --> El proyecto se enfocó en el análisis agrocomercial de productos agrícolas vinculados a Danper Trujillo S.A.C. en la región La Libertad. La producción agrícola territorial cubre la campaña 2024–2025 y, desde la demostración final, la 2025–2026; el modelo usa el ingreso a planta de 2010 a 2024; las demás fuentes cubren los periodos indicados en sus fichas (sección 3.1).
 
-El análisis considerará principalmente los productos espárrago, alcachofa, arándano, palta y uva, debido a que cuentan con información suficiente para relacionar distintas dimensiones del proyecto. En el caso del espárrago y la alcachofa se realizará un análisis más completo, ya que también se dispone de información agroindustrial.
+El análisis consideró principalmente los productos espárrago, alcachofa, arándano, palta y uva, debido a que cuentan con información suficiente para relacionar distintas dimensiones del proyecto. En el caso del espárrago y la alcachofa se realizó un análisis más completo, ya que también se dispone de información agroindustrial.
 
-La solución integrará las siguientes dimensiones:
+La solución integra las siguientes dimensiones:
 
 - | producción agrícola, siembras, cosechas y rendimiento;
 
@@ -686,25 +697,29 @@ La solución integrará las siguientes dimensiones:
 
 - | exportaciones, volumen exportado y valor FOB.
 
-El proyecto incluirá la ingesta, limpieza, transformación e integración de los datos, su almacenamiento en una arquitectura de datos, el análisis exploratorio, el desarrollo de un modelo predictivo y la construcción de una capa de consumo con indicadores para apoyar la planificación del abastecimiento y el análisis agrocomercial.
+El proyecto incluyó la ingesta, limpieza, transformación e integración de los datos, su almacenamiento en una arquitectura de datos, el análisis exploratorio, el desarrollo de un modelo predictivo y la construcción de una capa de consumo con indicadores para apoyar la planificación del abastecimiento y el análisis agrocomercial.
 
 <!-- ACTUALIZADO -->
 
-La implementación se desarrolló en la ruta on-premise, utilizando Debian 12 y Ubuntu 24.04 como sistemas operativos, Hadoop HDFS para el almacenamiento de datos, Apache Spark/PySpark para la limpieza, transformación, integración y el modelo predictivo, PostgreSQL para publicar los resultados y Grafana para el tablero. El desarrollo se realizó en un solo equipo, con Spark en modo local. Como los scripts no fijan el modo de ejecución, el mismo código se ejecutó después sobre YARN en un cluster de 4 instancias de Amazon EC2 (1 master y 3 workers), con los resultados de las secciones 3.2 y 3.7.
+<!-- ACTUALIZADO (29/11/2026): coherencia con la ruta B -->
+
+El proyecto sigue la ruta B (nube). El desarrollo se hizo en equipos locales, utilizando Debian 12 y Ubuntu 24.04 como sistemas operativos, Hadoop HDFS para el almacenamiento de datos, Apache Spark/PySpark para la limpieza, transformación, integración y el modelo predictivo, PostgreSQL para publicar los resultados y Grafana para el tablero. En local, Spark se ejecutó en modo local en un solo equipo. Como los scripts no fijan el modo de ejecución, el mismo código se desplegó sin cambios sobre YARN en un cluster de 4 instancias de Amazon EC2 (1 master y 3 workers), con los datos en Amazon S3 y la capa de consumo en Amazon RDS (secciones 2.4, 3.2 y 3.7).
 
 Limitaciones
 
-El proyecto utilizará principalmente datos públicos institucionales, por lo que no se contará con información interna de Danper relacionada con inventarios, contratos con proveedores, costos reales de adquisición, ventas por cliente, márgenes de utilidad o rentabilidad por producto. Por ello, los resultados deben interpretarse como información de apoyo para la toma de decisiones y no como una representación de la situación financiera interna de la empresa.
+El proyecto utiliza principalmente datos públicos institucionales, por lo que no se contó con información interna de Danper relacionada con inventarios, contratos con proveedores, costos reales de adquisición, ventas por cliente, márgenes de utilidad o rentabilidad por producto. Por ello, los resultados deben interpretarse como información de apoyo para la toma de decisiones y no como una representación de la situación financiera interna de la empresa.
 
 Las fuentes utilizadas presentan diferentes periodos, niveles de detalle y frecuencias de actualización. Por ejemplo, algunas bases se encuentran a nivel distrital y mensual, mientras otras presentan información regional o anual. Además, no todos los productos cuentan con información en las seis dimensiones consideradas, por lo que el nivel de profundidad del análisis variará según la disponibilidad de datos.
 
-La información de mercados mayoristas será utilizada como indicador de abastecimiento y comportamiento del mercado interno, pero no representa directamente el consumo final de los hogares.
+La información de mercados mayoristas se utiliza como indicador de abastecimiento y comportamiento del mercado interno, pero no representa directamente el consumo final de los hogares.
 
 <!-- Página 18 del PDF -->
 
 <!-- ACTUALIZADO -->
 
-Finalmente, la prueba de escalabilidad (sección 3.7) se realizó en una sola máquina con el conjunto original y réplicas de 10, 100 y 1 000 veces su tamaño. Comprende el procesamiento de Silver a Gold con un trabajo representativo, no el recorrido completo desde Bronze. Mostró el límite de un solo equipo: con 1 000 veces el volumen, pasar de 4 a 8 hilos ya no reduce el tiempo. La escalabilidad horizontal, con varios nodos, aún no se ha medido.
+<!-- ACTUALIZADO (29/11/2026): coherencia con la ruta B -->
+
+Finalmente, la prueba de escalabilidad (sección 3.7) mide el procesamiento de Silver a Gold con un trabajo representativo, no el recorrido completo desde Bronze, con el conjunto original y réplicas de 10, 100 y 1 000 veces su tamaño. En un solo equipo mostró su límite (con 1 000 veces el volumen, pasar de 4 a 8 hilos ya no reduce el tiempo); en el cluster de AWS se midió hasta 3 workers, por lo que no se conoce el comportamiento con más nodos. Además, la cuenta del plan gratuito de AWS limita el tamaño y el tipo de las máquinas (sección 2.4).
 
 ### 1.7. Justificación del proyecto como problema de Big Data
 
@@ -712,7 +727,7 @@ El proyecto se justifica dentro del enfoque de Big Data principalmente por la ne
 
 <!-- ACTUALIZADO -->
 
-En relación con las cinco V de Big Data, no todas se presentan con la misma intensidad en el proyecto. La variedad, la veracidad y el valor constituyen las características más evidentes, mientras que la velocidad se presenta de forma moderada. Respecto al volumen, Silver tiene 79 498 filas en once conjuntos y Bronze 181 archivos (unos 605 MB); la prueba de escalabilidad llegó a 78,5 millones de filas de entrada con réplicas de hasta 1 000 veces el tamaño original.
+En relación con las cinco V de Big Data, no todas se presentan con la misma intensidad en el proyecto. La variedad, la veracidad y el valor constituyen las características más evidentes, mientras que la velocidad se presenta de forma moderada. Respecto al volumen, el proyecto cumple el mínimo del curso (100 000 registros o 100 MB) por sus fuentes: Bronze reúne 181 archivos con 605 MB (577 MiB, como lo muestran HDFS y la consola de S3), y solo los CSV de la ENA 2025 suman 2 445 214 filas (`reportes/inventario_bronze.csv`). Después de filtrar a La Libertad y a los cultivos del proyecto, Silver conserva 79 498 filas en once conjuntos; la prueba de escalabilidad llegó a 78,5 millones de filas de entrada con réplicas de hasta 1 000 veces el tamaño original.
 
 - | Volumen: se integran datos de producción agrícola de las provincias y distritos de La Libertad, costos, precios, abastecimiento mayorista, agroindustria y exportaciones: 79 498 filas en once conjuntos Silver, de fuentes y niveles de detalle distintos. El volumen actual cabe en un solo equipo. La prueba de escalabilidad muestra que, al crecer 1 000 veces, el procesamiento sigue funcionando en una máquina, pero deja de acelerarse con más hilos; para crecer más allá se necesita repartir el trabajo entre varios nodos.
 
@@ -724,13 +739,13 @@ encuentran en formatos como CSV, XLSX, XLS y PDF y presentan diferentes estructu
 
 - | Veracidad: los conjuntos pueden presentar valores faltantes, diferencias en nombres de productos,
 
-distintas unidades de medida, periodos incompletos y diferentes niveles de agregación. Por ello, será necesario aplicar reglas de limpieza, normalización y control de calidad antes de integrar la información.
+distintas unidades de medida, periodos incompletos y diferentes niveles de agregación. Por ello, se aplicaron reglas de limpieza, normalización y control de calidad antes de integrar la información (sección 3.4).
 
 <!-- Página 19 del PDF -->
 
-- | Valor: la integración permitirá transformar datos actualmente separados en información orientada
+- | Valor: la integración transforma datos actualmente separados en información orientada
 
-a decisiones. La plataforma buscará facilitar la identificación de productos, zonas y periodos con mejores condiciones de producción, costos, abastecimiento y comportamiento comercial para apoyar la planificación de Danper.
+a decisiones. La plataforma facilita la identificación de productos, zonas y periodos con mejores condiciones de producción, costos, abastecimiento y comportamiento comercial para apoyar la planificación de Danper.
 
 <!-- ACTUALIZADO -->
 
@@ -744,9 +759,11 @@ La arquitectura de la plataforma de Big Data y Analítica Agrocomercial propuest
 
 <!-- ACTUALIZADO -->
 
-La solución utiliza una arquitectura de datos por capas, implementada mediante la ruta on-premise. Hadoop Distributed File System (HDFS) permite almacenar la información en las capas Bronze, Silver y Gold, mientras que Apache Spark/PySpark se encarga de las operaciones de limpieza, transformación, integración y del modelo predictivo con Spark MLlib. Los datos procesados se almacenan en formato Parquet y la capa Gold se publica en PostgreSQL, desde donde la consulta un tablero de Grafana. Un orquestador lleva cada archivo nuevo por todas las capas de forma automática. Esta organización busca conservar los datos originales, facilitar su limpieza e integración y mantener separados los procesos técnicos de los resultados utilizados para la toma de decisiones.
+<!-- ACTUALIZADO (29/11/2026): coherencia con la ruta B -->
 
-El diseño también considera la posibilidad de incorporar nuevas fuentes y periodos de información sin reconstruir toda la plataforma. Para ello, se establecerán formatos, esquemas y rutas de almacenamiento consistentes, procurando que cada componente pueda mantenerse o sustituirse sin afectar innecesariamente al resto de la solución.
+La solución utiliza una arquitectura de datos por capas, desarrollada en local y desplegada en la nube (ruta B) sobre un cluster propio en Amazon EC2. Hadoop Distributed File System (HDFS) permite almacenar la información en las capas Bronze, Silver y Gold, mientras que Apache Spark/PySpark se encarga de las operaciones de limpieza, transformación, integración y del modelo predictivo con Spark MLlib. Los datos procesados se almacenan en formato Parquet y la capa Gold se publica en PostgreSQL, desde donde la consulta un tablero de Grafana. Un orquestador lleva cada archivo nuevo por todas las capas de forma automática. Esta organización busca conservar los datos originales, facilitar su limpieza e integración y mantener separados los procesos técnicos de los resultados utilizados para la toma de decisiones.
+
+El diseño también considera la posibilidad de incorporar nuevas fuentes y periodos de información sin reconstruir toda la plataforma. Para ello, se establecieron formatos, esquemas y rutas de almacenamiento consistentes, procurando que cada componente pueda mantenerse o sustituirse sin afectar innecesariamente al resto de la solución.
 
 ### 2.1. Arquitectura propuesta
 
@@ -760,21 +777,21 @@ A partir de estos fundamentos, se propone implementar un Data Lake con arquitect
 
 Este enfoque resulta adecuado para el proyecto porque las fuentes agrocomerciales presentan diferencias de formato, periodicidad y nivel de agregación. Por ejemplo, los registros agrícolas pueden encontrarse a nivel distrital o provincial, mientras que determinados indicadores agroindustriales y de exportación se publican a nivel regional o nacional. Por ello, la arquitectura debe preservar estas diferencias y evitar integrar directamente valores que no representan la misma unidad de análisis.
 
-La plataforma permitirá procesar información de cinco productos priorizados: espárrago, alcachofa, arándano, palta y uva. Sin embargo, las seis dimensiones no estarán disponibles necesariamente para todos los productos y periodos. Esta condición será identificada durante el procesamiento para evitar que la ausencia de registros se interprete incorrectamente como un valor igual a cero.
+<!-- ACTUALIZADO (29/11/2026) --> La plataforma procesa información de cinco productos priorizados: espárrago, alcachofa, arándano, palta y uva. Sin embargo, las seis dimensiones no están disponibles para todos los productos y periodos. Esta condición se identifica durante el procesamiento para evitar que la ausencia de registros se interprete incorrectamente como un valor igual a cero.
 
 ![Imagen de la página 20](Danper_G07_imagenes/pagina_20_imagen_01.png)
 
 Figura 2.1. Arquitectura propuesta de la plataforma Big Data y Analítica Agrocomercial de Danper
 
-> **[CAPTURA PENDIENTE] Actualizar la Figura 2.1.** El diagrama debe mostrar lo implementado: orquestador `run_pipeline.py` con la tabla de control, modelo con Spark MLlib (no Scikit-learn), PostgreSQL (esquemas `gold` y `gold_staging`) y tablero de Grafana como capa de consumo.
+> **[FOTO GUARDADA] Figura 2.1.** <!-- ACTUALIZADO (29/11/2026) --> Archivo `figura_2_1_arquitectura.png`: reemplaza la imagen de la versión anterior. Pie: *Figura 2.1. Arquitectura de la plataforma Big Data y Analítica Agrocomercial de Danper: las fuentes públicas y el portal de carga entran por la ingesta con tabla de control (SHA-256) al Data Lake en HDFS (Bronze, Silver y Gold con Spark sobre YARN); el modelo de abastecimiento con Spark MLlib escribe sus tablas en Gold; publicar_postgres.py pasa Gold a PostgreSQL (gold_staging y luego gold) y Grafana muestra los 5 KPI. El orquestador run_pipeline.py controla todo el recorrido.*
 
-El recorrido mostrado en la Figura 2.1 comienza con la obtención de información institucional de MIDAGRI, INEI, SISAP/EMMSA y otras fuentes relacionadas con agroindustria y exportaciones. Mediante procesos de ingesta por lotes desarrollados en Python, los archivos serán incorporados a HDFS y organizados en la capa Bronze, conservando su estructura original y la información necesaria para identificar su procedencia.
+<!-- ACTUALIZADO (29/11/2026) --> El recorrido de la Figura 2.1 empieza en seis fuentes públicas: los Excel de producción agrícola por provincia y de ingreso a planta agroindustrial del Gobierno Regional La Libertad, los reportes en PDF del Gran Mercado Mayorista de Lima y del Mercado de Productores (MIDAGRI), los costos agrícolas de MIDAGRI y de la ENA del INEI, las exportaciones regionales de SUNAT y las exportaciones y el reporte de sostenibilidad de Danper. Los archivos nuevos también pueden llegar por el portal de carga, que los valida antes de aceptarlos. La ingesta por lotes en Python (`ingesta_bronze.py`) copió los archivos sin cambios a la capa Bronze de HDFS y registró cada uno en la tabla de control con su huella SHA-256, de modo que un archivo ya procesado no se vuelve a procesar.
 
-Posteriormente, Apache Spark/PySpark realizará las transformaciones correspondientes a la limpieza, conversión de tipos, tratamiento de registros duplicados, normalización de nombres de productos, unidades de medida y fechas. Los conjuntos resultantes se almacenarán en la capa Silver, principalmente mediante archivos Parquet, para facilitar su procesamiento y consulta.
+Luego, Apache Spark/PySpark sobre YARN limpió los datos: convirtió tipos, normalizó fechas, unidades y nombres de cultivos y eliminó duplicados. El resultado se guardó en la capa Silver en formato Parquet. Las incidencias de calidad de agroindustria, costos, exportaciones regionales y abastecimiento se registraron aparte, en `/danper/calidad`.
 
 <!-- Página 21 del PDF -->
 
-En la capa Gold se integrarán los conjuntos de información que compartan claves y granularidades compatibles, generando tablas analíticas e indicadores por producto, zona y periodo. Estos resultados servirán como entrada para el análisis exploratorio, el desarrollo del modelo predictivo y las visualizaciones utilizadas para apoyar la planificación del abastecimiento y el análisis agrocomercial de Danper.
+En la capa Gold, Spark integró solo los conjuntos que comparten claves y granularidad compatibles, en un modelo en estrella con 7 tablas de hechos y 6 dimensiones (sección 4.4). Sobre Gold, el modelo de abastecimiento con Spark MLlib calculó el plan, el pronóstico y sus métricas, y los guardó en las tablas `ml_*`. Después, `publicar_postgres.py` copió Gold a PostgreSQL: primero al esquema `gold_staging` y, una vez validado, al esquema `gold` en una sola transacción, de donde lee el tablero de Grafana con los 5 indicadores de abastecimiento. El orquestador `run_pipeline.py` detecta los archivos nuevos y ejecuta todo este recorrido sin intervención manual.
 
 <!-- ACTUALIZADO -->
 
@@ -893,9 +910,9 @@ Los contratos permiten separar las responsabilidades de cada etapa. Por ejemplo,
 
 En la implementación actual, las validaciones se encuentran distribuidas entre los scripts de ingesta, transformación y procesamiento, y se suma un contrato más: Gold → PostgreSQL, en el que cada tabla debe llegar con las mismas filas que tiene en Gold antes de publicarse. Estos contratos documentan las condiciones técnicas y de calidad de la arquitectura, sin afirmar que exista un sistema independiente de gestión automática de contratos.
 
-La arquitectura permitirá conservar las características propias de cada fuente para evitar interpretaciones incorrectas. Por ejemplo, la información de precios mayoristas no se utilizará como equivalente directo del precio en chacra, debido a que representan diferentes etapas de la comercialización. De igual manera, los indicadores regionales no se atribuirán a un distrito determinado sin información que permita justificar dicha relación.
+La arquitectura conserva las características propias de cada fuente para evitar interpretaciones incorrectas. Por ejemplo, la información de precios mayoristas no se utiliza como equivalente directo del precio en chacra, debido a que representan diferentes etapas de la comercialización. De igual manera, los indicadores regionales no se atribuyen a un distrito determinado sin información que permita justificar dicha relación.
 
-Por ello, las uniones y agregaciones considerarán las dimensiones de producto, ubicación geográfica y periodo, siempre que exista correspondencia válida entre los registros. Cuando una dimensión no se encuentre disponible para un producto o zona, dicha ausencia deberá identificarse y documentarse, evitando generar valores inexistentes.
+Por ello, las uniones y agregaciones consideran las dimensiones de producto, ubicación geográfica y periodo, siempre que exista correspondencia válida entre los registros. Cuando una dimensión no se encuentre disponible para un producto o zona, dicha ausencia se identifica y documenta, evitando generar valores inexistentes.
 
 La arquitectura propuesta busca que la información institucional dispersa pueda transformarse en datos integrados, trazables y reutilizables. Su principal aporte es establecer una estructura que permita consultar conjuntamente las seis dimensiones agrocomerciales y reducir el esfuerzo de elaboración de análisis como el definido en la línea base del proyecto: el estudio del espárrago en Virú.
 
@@ -913,21 +930,24 @@ La arquitectura utiliza Apache Spark/PySpark para el procesamiento de datos y Ha
 
 ● | Disponibilidad
 
-Para reducir el riesgo de pérdida de información durante el procesamiento, los archivos originales se conservarán en la capa Bronze, permitiendo reconstruir las capas Silver y Gold si una transformación presenta errores. Por ejemplo, si falla un trabajo de Spark mientras integra los precios agrícolas y la producción, será necesario corregir el problema y ejecutar nuevamente el proceso correspondiente. Los archivos originales podrán mantenerse siempre que el almacenamiento permanezca íntegro. No obstante, debido a que el prototipo puede depender de una sola máquina virtual, una falla de dicho entorno interrumpiría temporalmente los servicios. Por lo tanto, la propuesta contempla recuperación mediante reprocesamiento, pero no garantiza alta disponibilidad física. Además, Gold y la publicación en PostgreSQL siguen el patrón Write-Audit-Publish: se escriben aparte, se validan y recién entonces reemplazan a la versión anterior, de modo que un fallo durante el procesamiento no deja al tablero sin datos. <!-- ACTUALIZADO -->
+<!-- ACTUALIZADO (29/11/2026) -->
+Los archivos originales se conservan en el bucket de Amazon S3 y en la capa Bronze, de modo que Silver y Gold pueden reconstruirse si una transformación falla: basta corregir el problema y ejecutar de nuevo el proceso. En el cluster, HDFS guarda cada bloque en 2 de los 3 workers (replicación 2), por lo que la caída de un worker no pierde datos, y YARN reasigna sus tareas a los demás. La base de datos de consumo está en Amazon RDS, separada del cluster, y sigue disponible aunque las instancias se detengan. El punto único de falla es el master, que aloja el NameNode, el ResourceManager, Grafana y el portal: si falla, el procesamiento y el tablero se interrumpen hasta reiniciarlo, sin perder datos. Por eso la solución contempla recuperación mediante reprocesamiento, no alta disponibilidad. Además, Gold y la publicación en PostgreSQL siguen el patrón Write-Audit-Publish: se escriben aparte, se validan y recién entonces reemplazan a la versión anterior, de modo que un fallo durante el procesamiento no deja al tablero sin datos. <!-- ACTUALIZADO -->
 
 ● | Mantenibilidad
 
-La arquitectura separa las responsabilidades de ingesta, almacenamiento, procesamiento e integración. Cada capa utilizará esquemas definidos, rutas organizadas y formatos de intercambio que faciliten identificar dónde debe realizarse una modificación. Por ejemplo, si MIDAGRI cambia la estructura de uno de sus archivos, los ajustes deberían concentrarse en el proceso de lectura y normalización de esa fuente, evitando modificar las demás dimensiones agrocomerciales. Esta separación busca disminuir el acoplamiento entre componentes y facilitar su mantenimiento.
+La arquitectura separa las responsabilidades de ingesta, almacenamiento, procesamiento e integración. Cada capa utiliza esquemas definidos, rutas organizadas y formatos de intercambio que faciliten identificar dónde debe realizarse una modificación. Por ejemplo, si MIDAGRI cambia la estructura de uno de sus archivos, los ajustes deberían concentrarse en el proceso de lectura y normalización de esa fuente, evitando modificar las demás dimensiones agrocomerciales. Esta separación busca disminuir el acoplamiento entre componentes y facilitar su mantenimiento.
 
 ● | Seguridad
 
-Aunque el proyecto utiliza principalmente información pública institucional, es necesario proteger la integridad de los datos y evitar modificaciones no autorizadas. Para ello, se considera la aplicación de permisos de lectura y escritura en los directorios HDFS, la separación entre archivos originales y procesados y el registro de procedencia de las fuentes. En una implementación productiva también se requerirían mecanismos de autenticación, cifrado de datos almacenados y protección de las comunicaciones mediante conexiones seguras. Estas medidas deberán distinguirse de los controles efectivamente configurados durante la implementación académica, los cuales serán documentados en la sección 3.8.
+<!-- ACTUALIZADO (29/11/2026) -->
+Aunque el proyecto utiliza principalmente información pública institucional, es necesario proteger la integridad de los datos y evitar accesos no autorizados. El diseño aplica el principio de mínimo privilegio: cada componente recibe solo los permisos que necesita (las máquinas, por roles de IAM; la base de datos, con un usuario que solo escribe y otro que solo lee). Los datos se cifran en reposo (S3, RDS y discos de las instancias) y en tránsito (HTTPS hacia el usuario y SSL hacia la base), las contraseñas se guardan cifradas en Parameter Store y ninguna máquina tiene puertos abiertos a internet salvo el que recibe a CloudFront. La configuración real se documenta en la sección 3.8.
 
 ● | Costo
 
 <!-- Página 25 del PDF -->
 
-La selección de la ruta on-premise permite aprovechar el entorno de trabajo disponible durante el curso y evita depender de servicios de nube para ejecutar el prototipo. Asimismo, se propone utilizar el formato Parquet para almacenar los datos procesados, aplicar filtros antes de las operaciones de integración cuando corresponda y utilizar caché únicamente cuando un conjunto de datos deba reutilizarse. Estas decisiones buscan reducir lecturas innecesarias, consumo de memoria y tiempo de procesamiento, aunque sus beneficios deberán comprobarse mediante las mediciones de rendimiento de la sección 3.6.
+<!-- ACTUALIZADO (29/11/2026) -->
+En la nube, el costo se controla con decisiones de diseño: recursos de la capa gratuita, una red sin NAT Gateway (unos US$ 32 al mes menos), lectura de S3 por un endpoint privado sin costo, instancias que se detienen al terminar cada sesión y librerías de Spark subidas una sola vez a HDFS para no ocupar disco en cada ejecución. Asimismo, se utiliza el formato Parquet para almacenar los datos procesados, se aplican filtros antes de las uniones y se usa caché solo cuando un conjunto se reutiliza. Estas decisiones reducen lecturas, memoria y tiempo de procesamiento; la caché se midió en la sección 3.6 y el costo de la ruta adoptada se detalla en la sección 2.4.
 
 En conjunto, estos atributos permiten evaluar la arquitectura a partir de criterios técnicos verificables. La solución no pretende incorporar la mayor cantidad posible de tecnologías, sino utilizar una infraestructura que responda al problema de integración agrocomercial de Danper, manteniendo la posibilidad de crecimiento y reconociendo las limitaciones de su implementación académica.
 
@@ -953,7 +973,8 @@ principal ventaja es que los cambios podrían concentrarse en componentes identi
 
 La selección de tecnologías para la plataforma de Big Data y Analítica Agrocomercial de Danper Trujillo S.A.C. se fundamenta en las necesidades de almacenamiento, procesamiento e integración de datos institucionales y en la infraestructura disponible durante el curso. <!-- ACTUALIZADO -->
 
-Se seleccionó la ruta on-premise, utilizando Hadoop HDFS para almacenar los datos en las capas Bronze, Silver y Gold, Apache Spark/PySpark para las transformaciones, las consultas analíticas y el modelo predictivo, PostgreSQL y Grafana para la capa de consumo, y JupyterLab para el análisis exploratorio. El desarrollo se realizó en modo local, y el pipeline se desplegó después sobre YARN en un cluster de Amazon EC2 (Tabla 2.5).
+<!-- ACTUALIZADO (29/11/2026) -->
+Se seleccionó la ruta B (nube) con un cluster propio, utilizando Hadoop HDFS para almacenar los datos en las capas Bronze, Silver y Gold, Apache Spark/PySpark para las transformaciones, las consultas analíticas y el modelo predictivo, PostgreSQL y Grafana para la capa de consumo, y JupyterLab para el análisis exploratorio. El desarrollo se realizó en modo local, y el pipeline se desplegó después sobre YARN en un cluster de Amazon EC2 (Tabla 2.5).
 
 Según Chambers y Zaharia (2018), Apache Spark proporciona herramientas para procesar datos mediante DataFrames y consultas SQL, facilitando operaciones de transformación, integración y análisis. Estas características resultan adecuadas para el proyecto, debido a que las fuentes agrocomerciales presentan diferentes estructuras, formatos y niveles de detalle.
 
@@ -980,6 +1001,7 @@ Según Chambers y Zaharia (2018), Apache Spark proporciona herramientas para pro
 | JupyterLab | 4.6 | Análisis exploratorio | Utilizada |
 | Apache Parquet | Formato de almacenamiento | Almacenamiento columnar de las capas Silver y Gold | Utilizada |
 | Apache Hadoop YARN | 3.3.6 | Administrador de recursos del cluster | Implementada en el cluster de AWS |
+| scikit-learn | — | Modelo base de regresión lineal de la Semana 7 (sección 4.2) | Reemplazado por Spark MLlib en el modelo definitivo, para entrenar y aplicar el modelo en el mismo cluster |
 | Apache Hadoop MapReduce | 3.3.6 | Alternativa de procesamiento por lotes | No seleccionado como motor principal; su patrón se aplica dentro de Spark (sección 3.6) |
 | Apache Kafka | No aplica | Procesamiento de flujos de eventos | No utilizado |
 
@@ -989,13 +1011,13 @@ Se seleccionó Spark como motor principal porque permite desarrollar transformac
 
 <!-- ACTUALIZADO (26/11/2026): la ruta pasó de on-premise a la nube con un cluster propio -->
 
-La solución se desarrolló en infraestructura local y se está desplegando en Amazon Web Services con los mismos componentes (Hadoop HDFS, YARN y Spark), instalados en un cluster propio de máquinas virtuales. Los servicios gestionados de la Tabla 2.6 se mantienen como alternativa de migración.
+La solución se desarrolló en infraestructura local y se desplegó en Amazon Web Services con los mismos componentes (Hadoop HDFS, YARN y Spark), instalados en un cluster propio de máquinas virtuales. Los servicios gestionados de la Tabla 2.6 se mantienen como alternativa de migración.
 
 **Tabla 2.5 Componentes del despliegue en AWS**
 
-| Función | Componente en el entorno local | Componente en AWS (región us-east-2, Ohio) | Estado al 26/11/2026 |
+| Función | Componente en el entorno local | Componente en AWS (región us-east-2, Ohio) | Estado al cierre (29/11/2026) |
 |---|---|---|---|
-| Origen de los datos | Carpeta `datasets/` del equipo | Bucket Amazon S3 `danper-g07-…/datasets/` (181 archivos, 577 MB), con acceso público bloqueado y cifrado SSE-S3 | Creado y cargado |
+| Origen de los datos | Carpeta `datasets/` del equipo | Bucket Amazon S3 `danper-g07-…/datasets/` (181 archivos, 577 MiB), con acceso público bloqueado y cifrado SSE-S3 | Creado y cargado |
 | Almacenamiento distribuido | HDFS en una sola máquina | HDFS en 3 workers con replicación 2 | En funcionamiento (Figura 2.4 a) |
 | Procesamiento | Spark en modo local | Spark sobre YARN: 3 executors de 2 núcleos y 4 GB, uno por worker | En funcionamiento (Figura 2.4 b) |
 | Máquinas | Equipo del integrante | 4 instancias Amazon EC2 `m7i-flex.large` (2 vCPU, 8 GB, disco de 20 GiB): 1 master y 3 workers | En funcionamiento (Figura 2.3) |
@@ -1007,6 +1029,8 @@ La solución se desarrolló en infraestructura local y se está desplegando en A
 | Portal de carga y estado | Sin equivalente | Aplicación Flask (gunicorn) en el master detrás de nginx y CloudFront: `/carga` con contraseña, `/estado` y `/api/estado` | En funcionamiento (Figura 4.10) |
 | Dirección pública | Sin equivalente | IP elástica del master y distribución de Amazon CloudFront; el grupo de seguridad `danper-web` solo admite tráfico de CloudFront | En funcionamiento (Figuras 2.5 y 3.14 i) |
 
+> **[FOTO GUARDADA] Figura 2.2.** Archivo `figura_2_2_despliegue_aws.png`. Pie: *Figura 2.2. Diagrama de despliegue en AWS: el usuario y el docente entran por HTTPS a CloudFront, que llega al master (nginx reparte entre Grafana y el portal Flask); el portal sube los archivos a S3, el servicio danper-ingesta los sincroniza cada minuto por el endpoint de S3 y ejecuta el pipeline sobre HDFS y YARN (1 master y 3 workers); el pipeline publica Gold en RDS PostgreSQL (subred privada), de donde lee Grafana. Las contraseñas salen de Parameter Store y la administración entra por Session Manager.*
+
 > **[FOTO GUARDADA] Figura 2.3.** Archivo `figura_2_3_instancias_ec2.png` (sin la columna de IPv4 pública). Pie: *Figura 2.3. Cluster del proyecto en Amazon EC2: 1 master y 3 workers `m7i-flex.large` en la zona us-east-2a.*
 
 > **[FOTO GUARDADA] Figura 2.4 a)** Archivo `figura_2_4_a_hdfs.png`. Pie: *a) Almacenamiento distribuido: los servicios del master están activos y HDFS tiene 3 DataNodes vivos, uno por worker, con 54,99 GB en total, estado HEALTHY y factor de replicación 2.*
@@ -1014,8 +1038,6 @@ La solución se desarrolló en infraestructura local y se está desplegando en A
 > **[FOTO GUARDADA] Figura 2.4 b)** Archivo `figura_2_4_b_yarn_spark.png`. Pie: *b) Cómputo distribuido: YARN registra 3 NodeManagers con 6 GB y 2 núcleos cada uno, y la prueba Spark Pi reparte sus contenedores entre los 3 workers (un executor por worker más el ApplicationMaster).*
 
 > Título general: **Figura 2.4. Verificación del cluster en AWS con `estado_cluster.sh --prueba`.**
-
-> **[CAPTURA PENDIENTE] Figura 2.2. Diagrama de despliegue en AWS.** Debe mostrar: el usuario y el docente entrando por HTTPS a Amazon CloudFront; CloudFront llega por HTTP al master (IP elástica, grupo de seguridad `danper-web`), donde nginx reparte entre Grafana (`/`) y el portal Flask (`/carga`, `/estado`, `/api/estado`); el portal sube los archivos al bucket S3 (`datasets/`); el servicio `danper-ingesta` del master sincroniza S3 cada minuto y ejecuta el pipeline sobre HDFS y YARN (1 master y 3 workers en la VPC, subredes públicas sin puertos abiertos a internet); el pipeline publica en RDS PostgreSQL (subred privada) y Grafana lee de RDS; las contraseñas salen de Parameter Store; la administración entra por Session Manager. Es el único diagrama que cambia respecto de la arquitectura de la Figura 2.1.
 
 > **[CAPTURA PENDIENTE] Figura 2.5.** Archivo `figura_2_5_cloudfront.png`: la distribución `danper-portal` en la consola de CloudFront (origen, comportamiento con redirección a HTTPS y sin caché), tapando el ID de la cuenta. Pie: *Figura 2.5. Distribución de Amazon CloudFront que publica el tablero y el portal en una URL fija con HTTPS.*
 
@@ -1026,6 +1048,8 @@ A continuación se identifican, además, los servicios gestionados equivalentes 
 Función | Componente on-premise | Servicio gestionado equivalente
 
 Almacenamiento | Hadoop HDFS | Amazon S3
+
+Gestión de recursos | Apache Hadoop YARN | Amazon EMR (cluster gestionado)
 
 Procesamiento | Apache Spark/PySpark | Amazon EMR Serverless para Spark
 
@@ -1041,7 +1065,7 @@ La equivalencia permite identificar qué componentes podrían reemplazarse ante 
 
 Estimación del costo mensual en la nube
 
-Para comparar la ruta on-premise con una alternativa gestionada, se plantea un escenario académico de operación en AWS, considerando almacenamiento en Amazon S3, procesamiento mediante Amazon EMR Serverless y consultas analíticas con Amazon Athena.
+Para comparar el cluster propio con una alternativa de servicios gestionados, se plantea un escenario académico de operación en AWS, considerando almacenamiento en Amazon S3, procesamiento mediante Amazon EMR Serverless y consultas analíticas con Amazon Athena.
 
 <!-- Página 28 del PDF -->
 
@@ -1049,7 +1073,7 @@ La estimación considera un escenario hipotético de 10 GB almacenados, 20 ejecu
 
 Bajo tarifas referenciales de US East (N. Virginia), y considerando únicamente el almacenamiento, las horas de vCPU, la memoria y los datos examinados en consultas, se obtiene un subtotal aproximado de US$ 3.50 mensuales. Este valor no incluye todos los posibles cargos por solicitudes, registros, transferencias, almacenamiento adicional o impuestos, por lo que no constituye una cotización completa.
 
-La estimación deberá validarse en AWS Pricing Calculator, utilizando las tarifas vigentes y los recursos realmente necesarios una vez que se disponga de los tiempos de ejecución y el tamaño consolidado de los datasets.
+<!-- ACTUALIZADO (29/11/2026) --> Con los tiempos ya medidos (una corrida completa de 30 min 44 s en el cluster y el volumen real de 0,58 GB), el escenario resulta holgado. El costo de la ruta realmente adoptada se presenta a continuación.
 
 <!-- ACTUALIZADO (26/11/2026): costo de la ruta realmente adoptada -->
 
@@ -1100,101 +1124,52 @@ A continuación, se presentan las fuentes consideradas en el proyecto, acompaña
 
 Figura 3.1. Organización de las fuentes de datos utilizadas en el proyecto.
 
+<!-- ACTUALIZADO (29/11/2026): ficha completada -->
+
 # 1. Encuesta Nacional Agropecuaria 2025 (ENA 2025)
 
 Microdatos de la Encuesta Nacional Agropecuaria (ENA 2025), organizados Nombre del conjunto en módulos temáticos.
 
-Origen | ☐ | Cedido por la empresa (adjuntar constancia) X | ☐ | Fuente pública institucional
+Origen | ☐ Cedido por la empresa (adjuntar constancia) | ☒ Fuente pública institucional
 
-Instituto Nacional de Estadística e Informática (INEI), atribución consignada Entidad publicadora para la ENA. Debe conservarse la referencia oficial del conjunto descargado.
+Entidad publicadora | Instituto Nacional de Estadística e Informática (INEI), Encuesta Nacional Agropecuaria 2025.
 
-Repositorio local del proyecto, en datasets/Costos de producción — ENA Enlace o medio de entrega 2025 completa/ENA_2025/, con subdirectorios por módulo.
+Enlace o medio de entrega | Portal de microdatos del INEI (https://proyectos.inei.gob.pe/microdatos/), módulos de la ENA 2025. Copia en `datasets/Costos de producción — ENA 2025 completa/ENA_2025/`, con una subcarpeta por módulo, y en https://drive.google.com/drive/folders/170LVPE_m3S-NCbe9dSbqzpe0DKC3rSMa?usp=sharing
 
-<!-- Página 30 del PDF -->
+Fecha de obtención | 20/09/2026
 
-https://drive.google.com/drive/folders/170LVPE_m3S-NCbe9dSbqzpe0DKC3rSMa?usp=sharing
+Licencia o condiciones de uso | Microdatos de acceso público, anonimizados por el INEI y protegidos por el secreto estadístico (D. Leg. N.º 604 y D.S. N.º 043-2001-PCM): solo pueden usarse con fines estadísticos
 
-Fecha de obtención | fecha de descarga o incorporación al repositorio 20/09/2026
+Período cubierto y número de registros | Año 2025. 30 CSV con 2 445 214 filas en total (suma de las filas de los CSV, no unidades agropecuarias únicas) y 61 PDF de cuestionarios y diccionarios. El proyecto usa 3 módulos: producción (1895), insumos (1899) y uso de la tierra (1893)
 
-Licencia o condiciones de | Datos abiertos de acceso público bajo marco del secreto estadístico (D.S. N°
-
-uso | 043-2001-PCM / D.S. N° 943-2001-PCM)
-
-Identificado como ENA 2025. El inventario registra 30 CSV y 2.445.214 registros CSV asociados al grupo ENA.El conjunto de carpetas ENA contiene Período cubierto y número también 61 PDF de cuestionarios y diccionarios. El número de registros de registros corresponde a la suma de filas de los CSV, no a unidades agropecuarias únicas.
-
-533,76 MB para los 91 archivos ENA, incluidos unos 389,86 MB de (30 CSV) Tamaño en disco y formato y 143,91 MB de (61 PDF).
+Tamaño en disco y formato | 533,76 MB en 91 archivos: 389,86 MB en 30 CSV y 143,91 MB en 61 PDF
 
 ## DICCIONARIO DE COLUMNAS RELEVANTES:
 
-Nombre de la columna | Tipo de dato inferido | Descripción / significado de negocio para Danper
+Columnas que se conservan en Silver (`scripts/transformacion_ena_2025_silver.py`). El significado de cada pregunta (P…) sale del diccionario del módulo publicado por el INEI.
 
-ANIO | Numérico | Año de ejecución de la encuesta. Permite identificar el periodo
+| Nombre de la columna | Tipo de dato | Descripción / significado de negocio para Danper |
+|---|---|---|
+| `ANIO` | Entero | Año de la encuesta |
+| `NOMBREDD`, `NOMBREPV`, `NOMBREDI` | Texto | Departamento, provincia y distrito; se filtra La Libertad |
+| `NSEGM` | Texto | Segmento de muestreo de la encuesta |
+| `ID_PROD`, `UA` | Texto | Códigos internos del productor y de la unidad agropecuaria. No identifican a personas (ver riesgo en la sección 5.1) |
+| `FACTOR_PRODUCTOR`, `FACTOR_SUPERFICIE` | Decimal | Factores de expansión de la muestra, necesarios para estimar totales de la población |
+| `P204_NOM`, `P234_NOM`, `P115_NOM` | Texto | Nombre del cultivo en cada módulo; se filtran espárrago y alcachofa |
+| `P217_SUP_ha`, `P117_SUP_ha` | Decimal | Superficie en hectáreas |
+| `P219_EQUIV_KG` | Decimal | Cantidad producida expresada en kilogramos |
+| `P220_1_VAL`, `P220_1_PRE_KG`, `P220_2_VAL`, `P220_2_PRE_KG` | Decimal | Valor de venta y precio por kilogramo declarados |
+| `P235_VAL`, `P235_PRE_KG`, `P237_VAL`, `P237_PRE_KG` | Decimal | Valor y precio por kilogramo de los insumos |
 
-estadístico de la observación.
-
-CCDD | Texto | Código del departamento. Debe conservarse como texto para evitar
-
-pérdida de ceros iniciales.
-
-NOMBREDD | Texto | Nombre del departamento. Facilita la lectura y validación
-
-geográfica.
-
-CCPP | Texto | Código de provincia. Se utilizará para la ubicación territorial.
-
-NOMBREPV | Texto | Nombre de la provincia.
-
-CCDI | Texto | Código del distrito.
-
-NOMBREDI | Texto | Nombre del distrito.
-
-NSEGM | Texto | Identificador del segmento de muestreo. Su definición precisa debe
-
-validarse con el diccionario ENA.
-
-ID_PROD | Texto | Identificador de productor dentro de la estructura del módulo. No
-
-debe asumirse como identificador empresarial o DNI.
-
-<!-- Página 31 del PDF -->
-
-UA | Texto | Identificador o código de unidad agropecuaria según el módulo.
-
-Debe verificarse su tipo y unicidad.
-
-RESFIN | Categórico | Resultado final de la entrevista. Permite distinguir registros
-
-completos de otros estados de entrevista.
-
-REGION | Categórico | Región asociada al registro u otra clasificación territorial del diseño
-
-ENA, según el diccionario del módulo.
-
-ESTRATO | Categórico | Estrato estadístico de la encuesta. Puede resultar necesario para el
-
-análisis del diseño muestral.
-
-FACTOR_PRODUCTOR | Decimal | Factor asociado al productor, potencialmente factor de expansión.
-
-Su uso debe seguir las instrucciones metodológicas de la encuesta.
-
-CODIGO | Texto | Código de clasificación o registro del módulo. Cuya función
-
-específica debe comprobarse por módulo.
-
-P101A | Entero o categoría | Variable del cuestionario. El significado y las categorías deben
-
-obtenerse del diccionario correspondiente.
-
-P142_1 /P142_2/P142_3 | Entero o categoría | Variable de pregunta del cuestionario.
+<!-- ACTUALIZADO (29/11/2026): ficha completada -->
 
 # 2. Exportaciones Aduaneras SUNAT - DANPER TRUJILLO S.A.C. (2024–2026)
 
 Registros de exportaciones aduaneras de DANPER TRUJILLO S.A.C., Nombre del conjunto organizados por año.
 
-Origen | ☐ | Cedido por la empresa (adjuntar constancia) X | ☐ | Fuente pública institucional
+Origen | ☐ Cedido por la empresa (adjuntar constancia) | ☒ Fuente pública institucional
 
-Superintendencia Nacional de Aduanas y de Administración Tributaria Entidad publicadora (SUNAT), según la clasificación del proyecto.
+Entidad publicadora | Superintendencia Nacional de Aduanas y de Administración Tributaria (SUNAT), estadísticas de exportación por empresa.
 
 Carpeta local datasets/aduanet/, que contiene SUNAT_DANPER_exportaciones_2024.csv, SUNAT_DANPER_exportaciones_2025.csv y Enlace o medio de entrega SUNAT_DANPER_exportaciones_2026.csv. https://drive.google.com/drive/folders/1phcXVlIvr_qz-0oOEQppHaDPKMYtAbfd?usp=drive_link
 
@@ -1204,11 +1179,11 @@ Licencia o condiciones de Datos abiertos de acceso público (Registro oficial de
 
 Período cubierto y número | Años 2024, 2025 y 2026. Se identificaron 444 registros en 2024, 542 en 2025
 
-de registros | y 138 en 2026, para un total de 1.124 registros. El año 2026 debe tratarse
+de registros | y 138 en 2026, para un total de 1.124 registros. El año 2026 es parcial:
 
 <!-- Página 32 del PDF -->
 
-como un periodo posiblemente parcial, sujeto a confirmación de la fecha de corte.
+solo incluye las operaciones registradas hasta la fecha de obtención (9/10/2026).
 
 Aproximadamente 0,16 MB; 3 CSV codificados como utf-8-sig y separados Tamaño en disco y formato por coma.
 
@@ -1250,7 +1225,7 @@ página de origen o extracción, útil para trazabilidad.
 
 Producción agrícolas mensuales por provincias y distritos de La Libertad, Nombre del conjunto campaña agrícola 2024-2025.
 
-Origen | ☐ | Cedido por la empresa (adjuntar constancia) X | ☐ | Fuente pública institucional
+Origen | ☐ Cedido por la empresa (adjuntar constancia) | ☒ Fuente pública institucional
 
 Ministerio de Desarrollo Agrario y Riego (MIDAGRI) / Gerencia Regional de Entidad publicadora Agricultura de La Libertad
 
@@ -1258,11 +1233,11 @@ Ministerio de Desarrollo Agrario y Riego (MIDAGRI) / Gerencia Regional de Entida
 
 Carpeta datasets/Produccion agricola -Provincias de La Libertad/, que contiene 12 libros XLSX provinciales. Enlace o medio de entrega https://drive.google.com/drive/folders/1IkzoT4ybweUMjxsRL-fG2opE3zNRRd5-?usp=drive_link
 
-Fecha de obtención | Fecha de generación de reporte: 20/09/2026
+Fecha de obtención | 20/09/2026 (campaña 2024–2025) y 29/11/2026 (campaña 2025–2026) <!-- ACTUALIZADO (29/11/2026) -->
 
 Licencia o condiciones de Datos abiertos de acceso público uso
 
-Campaña agrícola 2024-2025, según los nombres de archivo. Se identificaron 12 libros XLSX con hojas que representan provincias y distritos, Período cubierto y número con encabezados detectados aproximadamente en la fila 11. El total de filas de registros de datos debe establecerse después de excluir títulos, notas, subtotales y totales.
+Campañas agrícolas 2024–2025 y 2025–2026 (de agosto a julio), según los nombres de archivo; la segunda, publicada en https://agrolalibertad.gob.pe/estadisticas-agropecuarias-agricola-2025-2026/, se incorpora con la carga incremental. Se identificaron 12 libros XLSX por campaña con hojas que representan provincias y distritos, Período cubierto y número con encabezados detectados aproximadamente en la fila 11. En Silver, la campaña 2024–2025 da 65 922 registros (provincia, distrito, cultivo, variable y mes), sin contar títulos, notas ni totales. <!-- ACTUALIZADO (29/11/2026) -->
 
 Tamaño en disco y formato | Aproximadamente 0,94 MB; 12 libros XLSX.
 
@@ -1294,7 +1269,7 @@ campaña agrícola.
 
 Series históricas de ingreso de espárrago y alcachofa para procesamiento Nombre del conjunto agroindustrial en La Libertad.
 
-Origen | ☐ | Cedido por la empresa (adjuntar constancia) X | ☐ | Fuente pública institucional
+Origen | ☐ Cedido por la empresa (adjuntar constancia) | ☒ Fuente pública institucional
 
 <!-- Página 34 del PDF -->
 
@@ -1312,7 +1287,7 @@ Licencia o condiciones de Datos abiertos de acceso público uso
 
 Período cubierto y número | Series identificadas por los nombres de archivo como 2010-2024. Cada libro
 
-de registros | contiene una hoja principal con las columnas de año, total y meses.
+de registros | contiene una hoja principal con las columnas de año, total y meses. En Silver suman 3 134 registros (cultivo, proceso, presentación y mes). <!-- ACTUALIZADO (29/11/2026) -->
 
 Tamaño en disco y formato | Aproximadamente 0,09 MB; 2 libros XLSX.
 
@@ -1336,7 +1311,7 @@ procesar (en toneladas métricas).
 
 Nombre del conjunto | Series de costos de jornales, alquiler de tractor agrícola y alquiler de yunta.
 
-Origen | ☐ | Cedido por la empresa (adjuntar constancia) X | ☐ | Fuente pública institucional
+Origen | ☐ Cedido por la empresa (adjuntar constancia) | ☒ Fuente pública institucional
 
 Entidad publicadora | Ministerio de Desarrollo Agrario y Riego (MIDAGRI)
 
@@ -1388,7 +1363,7 @@ agrícola o alquiler de maquinaria/yunta.
 
 Series regionales de exportación de espárrago, alcachofa, arándano, palta y Nombre del conjunto uva.
 
-Origen | ☐ | Cedido por la empresa (adjuntar constancia) X | ☐ | Fuente pública institucional
+Origen | ☐ Cedido por la empresa (adjuntar constancia) | ☒ Fuente pública institucional
 
 Entidad publicadora | Gerencia Regional de Agricultura de La Libertad.
 
@@ -1400,7 +1375,7 @@ Fecha de obtención | 20/09/2026
 
 Licencia o condiciones de Datos abiertos de acceso público uso
 
-Series 2012-2023 según los nombres de los archivos. Cada libro Período cubierto y número corresponde a un cultivo y contiene columnas mensuales y una columna de registros anual de total o variación.
+Series 2012-2023 según los nombres de los archivos. Cada libro Período cubierto y número corresponde a un cultivo y contiene columnas mensuales y una columna de registros anual de total o variación. En Silver suman 2 043 registros (cultivo, indicador, año y mes). <!-- ACTUALIZADO (29/11/2026) -->
 
 Tamaño en disco y formato | Aproximadamente 1,27 MB; cinco archivos XLSX.
 
@@ -1418,16 +1393,18 @@ Variación anual% | Decimal o porcentaje | Variación porcentual anual según la
 
 <!-- ACTUALIZADO: fichas agregadas para las fuentes que se usan en Silver y no tenían ficha -->
 
+<!-- ACTUALIZADO (29/11/2026): ficha completada -->
+
 # 7. Reportes de ingreso y precios del Gran Mercado Mayorista de Lima (GMML)
 
 | Campo | Detalle |
 |---|---|
 | Nombre del conjunto | Reporte de ingreso y precios en el Gran Mercado Mayorista de Lima |
-| Origen | X Fuente pública institucional |
+| Origen | ☐ Cedido por la empresa ☒ Fuente pública institucional |
 | Entidad publicadora | Ministerio de Desarrollo Agrario y Riego (MIDAGRI) |
-| Enlace o medio de entrega | Repositorio local del proyecto: `datasets/abastecimiento/gmml_2024`, `gmml_2025` y `gmml_2026`. [PENDIENTE] Enlace de descarga oficial |
-| Fecha de obtención | [PENDIENTE] Fecha de descarga |
-| Licencia o condiciones de uso | Información pública del Estado peruano |
+| Enlace o medio de entrega | Plataforma del Estado peruano, publicaciones de MIDAGRI: https://www.gob.pe/institucion/midagri/informes-publicaciones (un documento por reporte; el número al inicio de cada archivo es su identificador en gob.pe). Copia en `datasets/abastecimiento/gmml_2024`, `gmml_2025` y `gmml_2026` |
+| Fecha de obtención | 19/09/2026 (2024 y 2026) y 10/10/2026 (2025); los reportes de septiembre de 2026 se agregaron después con la carga incremental |
+| Licencia o condiciones de uso | Información pública del Estado peruano (Ley N.º 27806), reutilizable citando la fuente |
 | Período cubierto y número de registros | Reportes diarios de 2024 a 2026: 34 PDF (12 de 2024, 12 de 2025 y 10 de 2026). El último, del 21/09/2026, se incorporó con la carga incremental. En Silver cada PDF genera 2 registros (espárrago y alcachofa) |
 | Tamaño en disco y formato | 6,53 MB; 34 archivos PDF |
 | Uso en el proyecto | Dimensión de abastecimiento mayorista y fuente de la demostración del pipeline incremental |
@@ -1445,30 +1422,34 @@ Variación anual% | Decimal o porcentaje | Variación porcentual anual según la
 | `unidad_medida`, `equivalencia_kg` | Texto / Decimal | Unidad comercial del precio y su equivalencia en kilogramos |
 | `archivo_origen` | Texto | PDF de donde se extrajo el registro (trazabilidad) |
 
+<!-- ACTUALIZADO (29/11/2026): ficha completada -->
+
 # 8. Precios del Mercado de Productores
 
 | Campo | Detalle |
 |---|---|
 | Nombre del conjunto | Boletines de precios del Mercado de Productores |
-| Origen | X Fuente pública institucional |
-| Entidad publicadora | [PENDIENTE] Confirmar la entidad que publica los boletines |
-| Enlace o medio de entrega | Repositorio local del proyecto: `datasets/abastecimiento/mercado_productores` |
-| Fecha de obtención | [PENDIENTE] Fecha de descarga |
-| Licencia o condiciones de uso | Información pública |
+| Origen | ☐ Cedido por la empresa ☒ Fuente pública institucional |
+| Entidad publicadora | Ministerio de Desarrollo Agrario y Riego (MIDAGRI), «Reporte de ingreso y precios en el Mercado Mayorista de Productores» de Santa Anita (Lima) |
+| Enlace o medio de entrega | https://www.gob.pe/institucion/midagri/informes-publicaciones (un documento por reporte). Copia en `datasets/abastecimiento/mercado_productores` |
+| Fecha de obtención | 20/09/2026 |
+| Licencia o condiciones de uso | Información pública del Estado peruano (Ley N.º 27806), reutilizable citando la fuente |
 | Período cubierto y número de registros | 24 boletines mensuales (2024 y 2025); 756 registros en Silver |
 | Tamaño en disco y formato | 13,55 MB; 24 archivos PDF |
 | Uso en el proyecto | Referencia de precios del mercado interno. Sus productos son abarrotes (arroz, azúcar, aceite, fideos, harina, leche y menestras), no cultivos de Danper, por lo que se usa solo como contexto de precios y no en el modelo |
+
+<!-- ACTUALIZADO (29/11/2026): ficha completada -->
 
 # 9. Reportes de sostenibilidad de Danper
 
 | Campo | Detalle |
 |---|---|
 | Nombre del conjunto | Reportes de Sostenibilidad Danper 2022, 2023 y 2024 |
-| Origen | X Fuente pública de la empresa (publicada por Danper) |
+| Origen | ☐ Cedido por la empresa ☒ Fuente pública: documento publicado por la propia empresa |
 | Entidad publicadora | Danper Trujillo S.A.C. |
-| Enlace o medio de entrega | Repositorio local del proyecto: `datasets/sostenibilidad/danper`. [PENDIENTE] Enlace oficial en danper.com |
-| Fecha de obtención | [PENDIENTE] Fecha de descarga |
-| Licencia o condiciones de uso | Documento público de la empresa |
+| Enlace o medio de entrega | Sitio web de la empresa, https://danper.com/ (sección de sostenibilidad). Copia en `datasets/sostenibilidad/danper` |
+| Fecha de obtención | 10/10/2026 |
+| Licencia o condiciones de uso | Documento público de la empresa; se usan solo cifras citadas con su fuente |
 | Período cubierto y número de registros | Años 2022 a 2024; 12 indicadores transcritos en Silver |
 | Tamaño en disco y formato | 20,07 MB; 3 archivos PDF |
 | Uso en el proyecto | Cifras de la empresa para la línea base: meta y volumen logrado de compra de materia prima a terceros (2023) |
@@ -1484,7 +1465,7 @@ El diccionario de datos completo se presenta como archivo Excel complementario e
 
 <!-- ACTUALIZADO -->
 
-La implementación del pipeline de datos para Danper Trujillo S.A.C. se desarrolló bajo una arquitectura on-premise, utilizando Apache Hadoop HDFS 3.3.6 como sistema de almacenamiento y Apache Spark/PySpark 3.5.1 para el procesamiento. Se adoptó un enfoque de ingesta por lotes, debido a que las fuentes agrocomerciales utilizadas se encuentran principalmente en archivos descargados de distintas entidades y no requieren procesamiento continuo en tiempo real.
+La implementación del pipeline de datos para Danper Trujillo S.A.C. se desarrolló en local y se desplegó en un cluster propio en Amazon EC2 (ruta B), utilizando Apache Hadoop HDFS 3.3.6 como sistema de almacenamiento y Apache Spark/PySpark 3.5.1 para el procesamiento. Se adoptó un enfoque de ingesta por lotes, debido a que las fuentes agrocomerciales utilizadas se encuentran principalmente en archivos descargados de distintas entidades y no requieren procesamiento continuo en tiempo real.
 
 Para organizar la información se utilizó una arquitectura de tres capas: Bronze, Silver y Gold. Esta separación permite distinguir los archivos originales de los conjuntos de datos estructurados y de las tablas analíticas, facilitando la trazabilidad de la información y evitando modificaciones directas sobre las fuentes recopiladas.
 
@@ -1532,7 +1513,7 @@ Por su parte, la capa Gold recibe los conjuntos Silver utilizados para elaborar 
 |---|---|---|---|
 | Bronze | `/danper/bronze` | Archivos originales organizados por categorías agrocomerciales | 181 archivos; coinciden por SHA-256 con el inventario; `fsck` HEALTHY |
 | Silver | `/danper/silver` | 11 conjuntos estructurados en formato Parquet | 79 498 filas en la carga base |
-| Gold | `/danper/gold` | Tablas analíticas, dimensiones, hechos, indicadores KPI y resultados del modelo | 26 componentes del procesamiento Gold y 3 tablas del modelo predictivo |
+| Gold | `/danper/gold` | Tablas analíticas, dimensiones, hechos, indicadores KPI y resultados del modelo | 26 componentes del procesamiento Gold y 4 tablas del modelo predictivo |
 | Calidad | `/danper/calidad` | Registros con incidencias detectadas en Silver | Incidencias de abastecimiento, agroindustria, costos y exportaciones regionales |
 | Control | `/danper/control` | Tabla de control de la carga incremental | Un registro por archivo con su paso por cada capa |
 
@@ -1540,11 +1521,11 @@ Por su parte, la capa Gold recibe los conjuntos Silver utilizados para elaborar 
 
 La capa Silver registra once conjuntos de datos y un total de 79 498 filas en la carga base, correspondientes a distintas fuentes y niveles de detalle: producción agrícola, exportaciones, abastecimiento, precios de mercado, agroindustria, costos, ENA 2025 y sostenibilidad.
 
-Para el procesamiento Gold se utilizaron siete conjuntos Silver principales. A partir de ellos se generaron 26 componentes analíticos: siete tablas analíticas, seis dimensiones, siete tablas de hechos y seis tablas de indicadores KPI. El modelo predictivo agrega tres tablas más (`ml_prediccion_ingreso`, `ml_metricas_modelo` y `ml_plan_ingreso`).
+Para el procesamiento Gold se utilizaron siete conjuntos Silver principales. A partir de ellos se generaron 26 componentes analíticos: siete tablas analíticas, seis dimensiones, siete tablas de hechos y seis tablas de indicadores KPI. El modelo predictivo agrega cuatro tablas: `ml_prediccion_ingreso`, `ml_metricas_modelo` y `ml_plan_ingreso` y, desde el 27/11/2026, `ml_pronostico_vigente` (sección 4.3). Por eso la corrida del 26/11/2026 publicó 29 tablas y las siguientes, 30.
 
 ## Evidencia de implementación
 
-La estructura de almacenamiento del data lake se comprobó con consultas desde la terminal, usando `hdfs dfs -ls` y `hdfs dfs -count` sobre las rutas de Bronze, Silver y Gold. A diferencia de la entrega anterior, las tres capas se verificaron en un mismo entorno y después de una corrida completa del pipeline desde los datasets originales: primero en local (17/11/2026) y luego en el cluster de AWS (26/11/2026), de donde provienen las Figuras 3.2 a 3.4.
+La estructura de almacenamiento del data lake se comprobó con consultas desde la terminal, usando `hdfs dfs -ls` y `hdfs dfs -count` sobre las rutas de Bronze, Silver y Gold. A diferencia de la entrega anterior, las tres capas se verificaron en un mismo entorno y después de una corrida completa del pipeline desde los datasets originales: primero en local (17/11/2026) y luego en el cluster de AWS (26/11/2026), de donde provienen las Figuras 3.2-C a 3.4.
 
 <!-- ACTUALIZADO (26/11/2026): corrida completa en el cluster de AWS -->
 
@@ -1552,7 +1533,7 @@ La corrida completa en el cluster tardó 1 844 s (30 min 44 s): Bronze 18 min 38
 
 > **[FOTO GUARDADA] Figura 3.2-C.** Archivo `figura_3_2_c_corrida_aws.png` (recortar la línea incompleta de arriba). Pie: *Figura 3.2-C. Corrida completa del pipeline en el cluster de AWS. Ejecución en el master del cluster (Amazon EC2, us-east-2): Bronze con 181 archivos, Silver, Gold, registro de la tabla de control, modelo con Spark MLlib y publicación auditada de 29 tablas en Amazon RDS, en 1 844 s (30 min 44 s). Las métricas del modelo son idénticas a las obtenidas en el entorno local (Tabla 4.3).*
 
-> **[FOTO GUARDADA] Figura 3.2.** Archivo `figura_3_2_bronze.png`. Reemplaza a la captura anterior. Pie: *Figura 3.2. Capa Bronze en el HDFS del cluster: 181 archivos (577 MB) en 41 carpetas; `hdfs fsck` indica que el sistema de archivos está en estado HEALTHY.*
+> **[FOTO GUARDADA] Figura 3.2-D.** Archivo `figura_3_2_bronze.png`. Reemplaza a la captura anterior. Pie: *Figura 3.2-D. Capa Bronze en el HDFS del cluster: 181 archivos (577 MiB) en 41 carpetas; `hdfs fsck` indica que el sistema de archivos está en estado HEALTHY.*
 
 > **[FOTO GUARDADA] Figura 3.3.** Archivo `figura_3_3_silver.png`. Reemplaza a la captura anterior. Pie: *Figura 3.3. Capa Silver en HDFS: 8 carpetas que contienen las 11 tablas Silver (ENA 2025 agrupa 3 tablas y exportaciones agrupa 2).*
 
@@ -1579,6 +1560,8 @@ Para los archivos CSV, los scripts consideran los encabezados y las columnas esp
 Un ejemplo es el procesamiento de producción agrícola provincial, implementado en `scripts/transformacion_silver.py`. Este procedimiento recupera los archivos Excel desde Bronze, extrae la información agrícola, construye un DataFrame con un esquema definido y comprueba la existencia de las variables necesarias.
 
 En las exportaciones asociadas a Danper, el script `transformacion_exportaciones_danper_silver.py` verifica la presencia de campos obligatorios, entre ellos ruc, exportador, mes, agente, aduana, pais y fob_usd. La verificación de esquemas permite detectar diferencias entre los archivos antes de consolidar la información.
+
+**Varias campañas agrícolas.** <!-- ACTUALIZADO (29/11/2026) --> Cada Excel provincial es una campaña de agosto a julio, y sus últimas columnas repiten agosto y septiembre de la campaña siguiente. `transformacion_silver.py` toma el año de cada columna del nombre del archivo (`PROVINCIA VIRU_2025-2026.xlsx` empieza en 2025) y, cuando un mes llega en dos campañas, conserva el de la más reciente. Con las campañas 2024–2025 y 2025–2026 juntas se descartaron 7 944 valores repetidos, sin duplicados ni periodos inválidos.
 
 **Validación por reglas en lugar de conteos fijos.** En la versión anterior, varios scripts exigían un número exacto de archivos o de filas (por ejemplo, 33 PDF del GMML o 12 provincias). Eso hacía fallar el pipeline apenas llegaba un dato nuevo. Esas comprobaciones se reemplazaron por reglas de calidad: columnas obligatorias, tipos, rangos válidos, claves sin duplicar y mínimos razonables. Un archivo nuevo se acepta si cumple las reglas, y sus problemas se registran como incidencias.
 
@@ -1689,6 +1672,21 @@ Figura 3.8 Resultados de las reglas de calidad y coherencia de los datos en la c
 - Espárrago 2024 es una copia celda a celda de 2023 en el Excel original, por lo que se excluye.
 - Espárrago 2017 es bajo (40 742 t), pero se conserva porque coincide con el Niño Costero de ese año.
 
+<!-- ACTUALIZADO (29/11/2026) --> **Completitud de los campos críticos y registros rechazados.** La auditoría de Silver (`docs/silver/reporte_calidad.md`) revisó las 11 tablas: ninguna tiene duplicados exactos ni columnas totalmente vacías. Los campos que usan el modelo y el tablero quedan así:
+
+**Tabla 3.3-B Completitud de los campos críticos**
+
+| Conjunto | Campo crítico | Registros | Completitud | Tratamiento |
+|---|---|---:|---:|---|
+| Agroindustria (Silver) | Cantidad mensual (t) | 3 134 | 100 % | — |
+| Serie del modelo (ingreso a planta) | Meses válidos | 360 meses | 86,7 % (312) | Los 48 meses de los años en cero y de la copia de 2024 se excluyen, no se rellenan |
+| Producción agrícola (Silver) | Valor de la variable | 65 922 | 100 % | — |
+| Producción mensual (Gold) | `produccion_t` | 561 | 47,6 % (267) | Los vacíos se conservan como faltantes (Figura 3.7) |
+| Abastecimiento GMML (Silver) | Ingreso del día (t) | 66 | 57,6 % (38) | El reporte no siempre publica el ingreso; se conserva como faltante |
+| Exportaciones Danper (Silver) | `fob_usd` | 1 124 | 100 % | — |
+
+Las filas con valores no numéricos, totales anuales mezclados con meses o datos ausentes no se pierden: se separan en `/danper/calidad` con su motivo, para revisarlas.
+
 La veracidad de los datos se evidencia mediante la identificación de valores faltantes, la definición de reglas de validación, el registro de incidencias en `/danper/calidad` y la verificación de los conjuntos procesados. Estas comprobaciones permiten reconocer las limitaciones de la información antes de utilizarla en los análisis y en el modelo.
 
 ### 3.5. Almacenamiento de datos procesados
@@ -1714,7 +1712,7 @@ Los conjuntos de datos limpios y estructurados se almacenaron en la ruta `/danpe
 | Silver | `/danper/silver/agroindustria` | Parquet | Series mensuales de actividad agroindustrial |
 | Silver | `/danper/silver/ena_2025` | Parquet | Conjuntos temáticos de producción, insumos y uso de tierra |
 | Gold | `/danper/gold` | Parquet | Tablas analíticas, dimensiones, hechos, indicadores KPI y tablas del modelo |
-| Consumo | PostgreSQL, base `danper`, esquema `gold` | Tablas relacionales | Las 29 tablas de Gold, publicadas para el tablero de Grafana |
+| Consumo | PostgreSQL, base `danper`, esquema `gold` | Tablas relacionales | Las 30 tablas de Gold (26 del modelo dimensional y de indicadores, y 4 del modelo predictivo), publicadas para el tablero de Grafana |
 
 Criterio de organización y archivos pequeños
 
@@ -1738,7 +1736,7 @@ El script `publicar_postgres.py` copia las tablas de Gold a PostgreSQL para el t
 
 Así, el tablero ve siempre una versión completa: la anterior o la nueva, nunca una tabla vacía o a medio cargar. En una prueba se hicieron 444 lecturas desde el tablero durante una publicación y ninguna encontró una tabla vacía.
 
-> **[FOTO GUARDADA] Figura 3.9-B.** Se usa la misma imagen de la Figura 3.2-C (`figura_3_2_c_corrida_aws.png`), que contiene las líneas de la auditoría de 29 tablas y "PUBLICACION COMPLETA". Pie: *Figura 3.9-B. Publicación auditada de las 29 tablas de Gold en Amazon RDS en una sola transacción (39,9 s).* Si no se quiere repetir la imagen, citar en el texto la Figura 3.2-C.
+La auditoría de las 29 tablas y la línea "PUBLICACION COMPLETA" de esa corrida se ven en la Figura 3.2-C (39,9 s en Amazon RDS). <!-- ACTUALIZADO (29/11/2026) -->
 
 Verificación del almacenamiento
 
@@ -1773,7 +1771,7 @@ La prueba anterior (reducción de 1,548 a 0,609 s) se reemplazó porque se hizo 
 | ×100 | 7 851 500 | 4,25 s | 1,56 s | 63 % | 4,6 s |
 | ×1000 | 78 515 000 | 20,15 s | 1,92 s | 90 % | 10,1 s |
 
-> **[CAPTURA PENDIENTE] Figura 3.10.** Gráfico de barras agrupadas con los datos de la Tabla 3.5 (sin caché y con caché por factor), generado desde `reportes/escalabilidad/cache.csv`.
+> **[FOTO GUARDADA] Figura 3.10.** <!-- ACTUALIZADO (29/11/2026) --> Archivo `figura_3_10_cache.png`. Pie: *Figura 3.10. Tiempo de las consultas repetidas sin caché y con caché (8 hilos): con 1 000 veces el volumen, la caché reduce el tiempo de 20,15 a 1,92 s (−90 %).*
 
 Los resultados muestran que la ventaja de la caché crece con el volumen: con caché, el tiempo de las consultas casi no depende del tamaño de los datos. En ×1000, preparar la caché y ejecutar una vez las consultas (10,1 + 1,9 s) ya cuesta menos que ejecutarlas sin caché (20,2 s).
 
@@ -1839,7 +1837,11 @@ La prueba de escalabilidad tiene como finalidad medir cómo cambia el tiempo del
 | 4 | 31,0 s | 107 s | 2,6× |
 | 8 | 32,4 s | 213 s | 2,5× |
 
-> **[CAPTURA PENDIENTE] Figuras 3.12 y 3.13.** Dos gráficos de líneas desde `reportes/escalabilidad/escalabilidad.csv`: tiempo frente al factor de volumen (Tabla 3.6, eje en escala logarítmica) y tiempo frente al número de hilos con ×1000 (Tabla 3.7).
+> **[FOTO GUARDADA] Figura 3.12 a)** <!-- ACTUALIZADO (29/11/2026) --> Archivo `figura_3_12_a_volumen.png`. Pie: *a) Tiempo del procesamiento Silver → Gold según el volumen, en el equipo local (8 hilos) y en el cluster de AWS (3 workers): con ×1000, el cluster tarda 24,0 s frente a 32,4 s.*
+>
+> **[FOTO GUARDADA] Figura 3.12 b)** Archivo `figura_3_12_b_paralelismo.png`. Pie: *b) Tiempo con ×1000 según el paralelismo: en el equipo local deja de mejorar después de 4 hilos (4 núcleos físicos), mientras que el cluster sigue bajando hasta 24,0 s con 3 workers (6 núcleos).*
+>
+> Título general: **Figura 3.12. Escalabilidad del procesamiento Silver → Gold.** Se ubica después de la Tabla 3.8-B, porque usa datos del equipo local y del cluster.
 
 **Interpretación**
 
@@ -1905,7 +1907,7 @@ El detalle del método y de cada ejecución está en `docs/reporte_escalabilidad
 
 <!-- ACTUALIZADO -->
 
-La seguridad de la plataforma protege la información utilizada durante los procesos de ingesta, transformación, almacenamiento, publicación y consumo. Se distingue entre los controles que ya están configurados y los que se aplicarán en el despliegue en la nube.
+La seguridad de la plataforma protege la información utilizada durante los procesos de ingesta, transformación, almacenamiento, publicación y consumo. Se distinguen los controles del entorno local de desarrollo (Tabla 3.9) y los configurados en el despliegue en AWS (Tabla 3.10), que es el entorno que se evalúa.
 
 **Tabla 3.9 Controles de seguridad implementados**
 
@@ -1951,6 +1953,8 @@ Los controles de red, de acceso y de credenciales del despliegue ya están cread
 >
 > **[FOTO GUARDADA] Figura 3.14 f)** Archivo `figura_3_14_f_parameter_store.png`. Pie: *f) Parámetros del proyecto en Parameter Store: las cuatro contraseñas se guardan como SecureString, cifradas con AWS KMS.*
 >
+> **[FOTO GUARDADA] Figura 3.14 g)** Archivo `figura_3_14_g_permisos_gold.png`. Pie: *g) Permisos en RDS de las tablas de indicadores: `etl_escritor` las publica y `grafana_lector` solo tiene permiso de lectura (`r`).*
+>
 > **[CAPTURA PENDIENTE, opcional] Figura 3.14 h)** Archivo `figura_3_14_h_politica_tunel.png`: JSON de `danper-tunel-politica` en IAM, tapando el ID de la cuenta. Pie: *h) Usuario `danper-tunel`: solo puede abrir un túnel de reenvío de puerto hacia el master; no puede abrir una terminal ni acceder a S3, RDS o Parameter Store.*
 >
 > **[CAPTURA PENDIENTE] Figura 3.14 i)** Archivo `figura_3_14_i_danper_web.png`: reglas de entrada del grupo de seguridad `danper-web`. Pie: *i) Grupo de seguridad `danper-web`: el puerto 80 del master solo admite tráfico desde la lista de prefijos de CloudFront.*
@@ -1964,8 +1968,6 @@ Los controles de red, de acceso y de credenciales del despliegue ya están cread
 - **Mínimo privilegio en la base:** el script `infra/aws/preparar_rds.sh` creó en RDS el usuario `etl_escritor`, que solo publica en `gold` y `gold_staging`, y `grafana_lector`, que solo lee `gold` en modo de solo lectura (Figura 3.14 g).
 - **Cifrado en tránsito:** el pipeline se conecta a RDS con SSL obligatorio (`sslmode=require`); el script confirmó la conexión cifrada para los dos usuarios. Grafana se conecta con `grafana_lector` y `sslmode=require`; `infra/aws/iniciar_grafana.sh` comprobó la conexión ("Database Connection OK").
 - **Acceso de administración:** se entró a las 4 máquinas solo por AWS Systems Manager Session Manager, sin claves SSH ni puertos abiertos. El tablero y el portal se publican por CloudFront; YARN y el Spark History Server se siguen consultando solo por un túnel de Session Manager.
-
-> **[FOTO GUARDADA] Figura 3.14 g)** Archivo `figura_3_14_g_permisos_gold.png`. Pie: *g) Permisos en RDS de las tablas de indicadores: `etl_escritor` las publica y `grafana_lector` solo tiene permiso de lectura (`r`).*
 
 ![Imagen de la página 55](Danper_G07_imagenes/pagina_55_imagen_19.png)
 
@@ -2192,31 +2194,43 @@ Fuente: `reportes/modelo/metricas.csv`, que también contiene el detalle por añ
 
 Además del modelo en estrella, Gold contiene 6 tablas de indicadores anuales (`kpi_*`) y las 4 tablas del modelo predictivo (`ml_prediccion_ingreso`, `ml_metricas_modelo`, `ml_plan_ingreso` y `ml_pronostico_vigente`).
 
-> **[CAPTURA PENDIENTE] Figura 4.7.** Diagrama del modelo en estrella: las tablas de hechos al centro y las 6 dimensiones alrededor, con sus claves.
+> **[FOTO GUARDADA] Figura 4.7.** <!-- ACTUALIZADO (29/11/2026) --> Archivo `figura_4_7_modelo_dimensional.png`. Pie: *Figura 4.7. Modelo dimensional de la capa Gold: 7 tablas de hechos, cada una con su granularidad, y las 6 dimensiones que comparten (tiempo, cultivo, ubicación, región, país y mercado), con sus claves primarias y foráneas.*
 
-**Tablero.** La capa de consumo es un tablero de Grafana 12.4.3 ("Danper – Analítica agrocomercial"). Se conecta a PostgreSQL con el usuario de solo lectura `grafana_lector` y se refresca cada 5 segundos, por lo que muestra cada publicación del pipeline sin recargar la página. Tiene filtros por cultivo y región. Su primera fila contiene los indicadores de abastecimiento, que apoyan la decisión de cuánta materia prima asegurar con proveedores terceros.
+**Tablero.** La capa de consumo es un tablero de Grafana 12.4.3 ("Danper – Analítica agrocomercial"). Se conecta a PostgreSQL con el usuario de solo lectura `grafana_lector` y se refresca cada 5 segundos, por lo que muestra cada publicación del pipeline sin recargar la página. Tiene filtros por cultivo, región y mes. Su primera fila contiene los indicadores de abastecimiento, que apoyan la decisión de cuánta materia prima asegurar con proveedores terceros. <!-- ACTUALIZADO (29/11/2026) --> El selector de mes cambia los indicadores 1 y 2: con un mes elegido, el plan muestra el volumen a asegurar en ese mes y el WAPE muestra el error histórico de ese mes (2019–2024), que indica cuánto margen pedir a los proveedores en esa fecha.
 
-**Tabla 4.5 Indicadores de abastecimiento del tablero**
+**Tabla 4.5 Indicadores de abastecimiento del tablero** <!-- ACTUALIZADO (29/11/2026) -->
 
-| KPI | Definición y fórmula | Frecuencia de actualización | Responsable de la decisión |
-|---|---|---|---|
-| 1. Plan del año (t) | Volumen a asegurar en el año en curso (el siguiente al último año completo; hoy, 2025): promedio del mismo mes en los 3 últimos años válidos, con banda de ± WAPE histórico | Anual, al cargar datos nuevos | Planeamiento y extensión agrícola |
-| 2. Error WAPE | Suma de errores absolutos / suma real del método recomendado, validación 2019–2024 | Anual | Planeamiento |
-| 3. Sesgo | (Pronóstico anual − real) / real. Negativo significa que se planifica menos de lo que llega. Meta: entre −5 % y +5 % | Anual | Planeamiento y compras |
-| 4. Pico agosto–octubre | Ingreso de agosto a octubre / ingreso del año, último año válido de cada cultivo. Indica la capacidad de planta y de compra necesaria en campaña | Anual | Operaciones de planta |
-| 5. Meta 2023 | Volumen logrado / meta de compra de materia prima a terceros (alcachofa 21 315 / 25 623 t; espárrago 5 965 / 6 117 t), según el Reporte de Sostenibilidad Danper 2023 | Anual | Compras |
-
-Cómo se usan: si el sesgo sale negativo, el área de compras debería asegurar un volumen mayor que el plan base; si el pico de agosto a octubre crece, operaciones debe prever más capacidad de planta y de recepción para la campaña.
+| KPI | Definición y fórmula | Frecuencia de actualización | Responsable de la decisión | Qué hace el responsable cuando se mueve |
+|---|---|---|---|---|
+| 1. Plan del año (t) | Volumen a asegurar en el año en curso (el siguiente al último año completo; hoy, 2025): promedio del mismo mes en los 3 últimos años válidos, con banda de ± WAPE histórico | Anual, al cargar datos nuevos | Jefatura de compras, con planeamiento y extensión agrícola | Firma los compromisos firmes por el plan de cada mes y negocia volumen flexible hasta el límite superior de la banda |
+| 2. Error WAPE | Suma de errores absolutos / suma real del método recomendado, validación 2019–2024; también por mes | Anual | Planeamiento | Si el WAPE de un mes sube, amplía el volumen flexible de ese mes; si baja, lo reduce y libera opciones de compra |
+| 3. Sesgo | (Pronóstico anual − real) / real. Negativo significa que se planifica menos de lo que llega. Meta: entre −5 % y +5 % | Anual | Planeamiento y compras | Por debajo de −5 %, asegura más que el plan base para el año siguiente; por encima de +5 %, reduce los compromisos firmes |
+| 4. Pico agosto–octubre | Ingreso de agosto a octubre / ingreso del año, último año válido de cada cultivo. Indica la capacidad de planta y de compra necesaria en campaña | Anual | Operaciones de planta | Si crece, amplía la capacidad de recepción para el trimestre y pide a compras cerrar los contratos antes de agosto |
+| 5. Meta 2023 | Volumen logrado / meta de compra de materia prima a terceros (alcachofa 21 315 / 25 623 t; espárrago 5 965 / 6 117 t), según el Reporte de Sostenibilidad Danper 2023 | Anual, con cada reporte de sostenibilidad | Compras | Si el cumplimiento queda por debajo del 95 %, revisa el plan del año siguiente con el sesgo y la banda (recomendación 1 de la sección 6.3) |
 
 <!-- ACTUALIZADO (27/11/2026): tablero en AWS y paneles del modelo aplicado -->
 
 En AWS, el tablero corre en Docker en el master y escucha solo en `127.0.0.1:3000`; nginx lo publica a través de CloudFront en una URL fija con HTTPS, en solo lectura y sin iniciar sesión. Lee RDS con `grafana_lector` y conexión cifrada.
 
+<!-- ACTUALIZADO (29/11/2026) --> Debajo de los indicadores, cada uno tiene su gráfico de respaldo: el plan del año por mes con su banda de error y el ingreso real de los meses que ya llegaron (indicador 1); el pronóstico frente al valor real de 2019–2024 y el error de cada método por año (indicador 2); el sesgo del plan por año con la meta de −5 % a +5 % marcada (indicador 3). Le siguen el **pronóstico vigente** de los 3 meses siguientes al último dato, la **oferta en campo frente al año anterior**, el **último dato de ingreso a planta**, la **fecha hasta la que se entrenó el modelo** y la producción mensual por cultivo. Para que el tablero no distraiga de esas decisiones, el resto de paneles quedó en filas plegadas que se abren con un clic: el detalle técnico del pipeline (última publicación, filas, fecha del último reporte GMML e historial), el abastecimiento y los precios del GMML, las exportaciones de Danper y regionales, la producción por provincia, el ingreso a planta y el precio en chacra, los costos agrícolas por región y los precios de abarrotes del Mercado de Productores de Santa Anita. Estos últimos forman parte de la dimensión de precios integrada, pero no incluyen alcachofa ni espárrago ni se usan en el modelo, por lo que se muestran solo como contexto.
+
+> **[CAPTURA PENDIENTE: rehacer] Figura 4.8.** <!-- ACTUALIZADO (29/11/2026) --> Archivo `figura_4_8_tablero_aws.png`, tomado por la URL de CloudFront después de desplegar el tablero nuevo (tapar la URL). Pie: *Figura 4.8. Tablero de Grafana en AWS: selector de mes, los 5 indicadores de abastecimiento con sus gráficos de respaldo, el pronóstico vigente y la oferta en campo; los paneles secundarios quedan en filas plegadas al final.*
+
+**Demostración de punta a punta.** Para comprobar que un dato nuevo llega al tablero pasando por el modelo, se subieron a S3 dos meses simulados de ingreso a planta (sección 3.2). El tablero cambió solo, sin recargar la página: el último dato pasó de 12/2024 a 02/2025, el pronóstico vigente se desplazó de enero–marzo a marzo–mayo de 2025, aparecieron los meses reales junto al plan y `agroindustria_mensual` pasó de 3 134 a 3 138 filas. La fecha de entrenamiento del modelo siguió en 12/2024, lo que muestra que solo se aplicó, sin reentrenar.
+
+> **[FOTO GUARDADA] Figura 4.9 a)** Archivos `figura_4_9_a_antes_modelo.png` y `figura_4_9_a_antes_estado.png`. Pie: *a) Antes de la carga: último dato de ingreso a planta 12/2024, pronóstico vigente de enero a marzo de 2025 y última publicación en RDS a las 08:18.*
+>
+> **[FOTO GUARDADA] Figura 4.9 b)** Archivos `figura_4_9_b_despues_modelo.png`, `figura_4_9_b_despues_plan.png` y `figura_4_9_b_despues_estado.png`. Pie: *b) Después de la carga: el último dato pasa a 02/2025, el pronóstico vigente se desplaza a marzo–mayo de 2025, el plan muestra el ingreso real de enero y febrero, y `agroindustria_mensual` pasa de 3 134 a 3 138 filas; el modelo sigue entrenado hasta 12/2024.*
+>
+> **[FOTO GUARDADA] Figura 4.9 c)** Archivo `figura_4_9_c_ingesta.png`. Pie: *c) Log del servicio danper-ingesta: a los 60 s de subir los archivos a S3, la sincronización los detecta (184 archivos, 2 nuevos) y el pipeline los lleva por Bronze, Silver, Gold, el modelo (aplicar) y PostgreSQL en 272,9 s, sin intervención manual.*
+>
+> Título general: **Figura 4.9. Demostración de la carga incremental en AWS con datos simulados de ingreso a planta (marcados DEMO).**
+
 **Portal de carga y estado.** En la misma URL, una aplicación Flask (`web/portal.py`) ofrece tres páginas:
 
 | Página | Acceso | Qué hace |
 |---|---|---|
-| `/carga` | Usuario y contraseña | Genera y descarga datos sintéticos de ingreso a planta (1, 2, 3, 6 o 12 meses, en un `.zip`) y sube archivos: reportes PDF de MIDAGRI, Excel de ingreso a planta o el `.zip` de sintéticos, hasta 10 a la vez, arrastrándolos a una zona de carga. Valida cada archivo antes de subirlo al bucket S3 |
+| `/carga` | Usuario y contraseña | Genera y descarga datos sintéticos de ingreso a planta (1, 2, 3, 6 o 12 meses, en un `.zip`) y sube archivos: reportes PDF de MIDAGRI, Excel provinciales de producción agrícola, Excel de ingreso a planta o el `.zip` de sintéticos, hasta 15 a la vez, arrastrándolos a una zona de carga. Valida cada archivo antes de subirlo al bucket S3 |
 | `/estado` | Libre | Muestra la última carga, la fase de la corrida (esperando, procesando, terminado o error), los segundos de cada etapa y el pronóstico que llega al tablero; se actualiza sola cuando algo cambia |
 | `/api/estado` | Libre | Lo mismo en JSON |
 
@@ -2230,21 +2244,19 @@ Los archivos que se suben juntos se procesan en una sola corrida: el servicio de
 >
 > Título general: **Figura 4.10. Portal público de la plataforma en AWS.**
 
-El tablero incluye además el plan del año por mes con el ingreso real de los meses que ya llegaron, el **pronóstico vigente** de los 3 meses siguientes al último dato, el **último dato de ingreso a planta**, la **fecha hasta la que se entrenó el modelo**, el pronóstico frente al valor real de 2019–2024, el error de cada método por año, el estado del pipeline (última publicación, filas y fecha del último reporte GMML), el abastecimiento y los precios del GMML, las exportaciones de Danper y regionales, la producción y el ingreso a planta y los costos agrícolas por región. Al final, en una fila plegada, están los precios de abarrotes del Mercado de Productores de Santa Anita: forman parte de la dimensión de precios integrada, pero no incluyen alcachofa ni espárrago ni se usan en el modelo, por lo que se muestran solo como contexto.
+**Prueba con datos reales.** El 28/11/2026 se subieron juntos desde el portal tres reportes reales de MIDAGRI: los del Gran Mercado Mayorista de Lima del 24 y el 25/09/2026 y el del Mercado de Productores de Santa Anita del 05/01/2026. El servicio los detectó 44 s después de la carga y el pipeline los procesó en una sola corrida de 332,2 s (Bronze 35,0 s; Silver abastecimiento 44,8 s; Silver Mercado de Productores 37,7 s; Gold 89,0 s; modelo 45,5 s; PostgreSQL 57,1 s). En el tablero, los registros de abastecimiento pasaron de 72 a 76, el último reporte del GMML pasó al 25/09/2026 y la tabla del Mercado de Productores mostró los precios del 05/01/2026. El pronóstico no cambió, como corresponde, porque estos archivos no son de ingreso a planta.
 
-> **[FOTO GUARDADA] Figura 4.8.** Archivo `figura_4_8_tablero_aws.png`. Pie: *Figura 4.8. Tablero de Grafana en el cluster de AWS, consultado por un túnel de Session Manager: fila de KPI de abastecimiento, plan de ingreso 2025 con su banda de error y pronóstico frente al real 2019–2024.*
-
-**Demostración de punta a punta.** Para comprobar que un dato nuevo llega al tablero pasando por el modelo, se subieron a S3 dos meses simulados de ingreso a planta (sección 3.2). El tablero cambió solo, sin recargar la página: el último dato pasó de 12/2024 a 02/2025, el pronóstico vigente se desplazó de enero–marzo a marzo–mayo de 2025, aparecieron los meses reales junto al plan y `agroindustria_mensual` pasó de 3 134 a 3 138 filas. La fecha de entrenamiento del modelo siguió en 12/2024, lo que muestra que solo se aplicó, sin reentrenar.
-
-> **[FOTO GUARDADA] Figura 4.9 a)** Archivos `figura_4_9_a_antes_modelo.png` y `figura_4_9_a_antes_estado.png`. Pie: *a) Antes de la carga: último dato de ingreso a planta 12/2024, pronóstico vigente de enero a marzo de 2025 y última publicación en RDS a las 08:18.*
+> **[FOTO GUARDADA] Figura 4.11 a)** Archivo `despues_real_estado.png`. Pie: *a) Corrida con los 3 reportes reales subidos juntos desde el portal: 332,2 s en total.*
 >
-> **[FOTO GUARDADA] Figura 4.9 b)** Archivos `figura_4_9_b_despues_modelo.png`, `figura_4_9_b_despues_plan.png` y `figura_4_9_b_despues_estado.png`. Pie: *b) Después de la carga: el último dato pasa a 02/2025, el pronóstico vigente se desplaza a marzo–mayo de 2025, el plan muestra el ingreso real de enero y febrero, y `agroindustria_mensual` pasa de 3 134 a 3 138 filas; el modelo sigue entrenado hasta 12/2024.*
+> **[FOTO GUARDADA] Figura 4.11 b)** Archivo `despues_real_resumen.png`. Pie: *b) Tablero después de la carga: 76 registros de abastecimiento y último reporte del GMML del 25/09/2026.*
 >
-> **[FOTO GUARDADA] Figura 4.9 c)** Archivo `figura_4_9_c_ingesta.png`. Pie: *c) Log del servicio danper-ingesta: a los 60 s de subir los archivos a S3, la sincronización los detecta (184 archivos, 2 nuevos) y el pipeline los lleva por Bronze, Silver, Gold, el modelo (aplicar) y PostgreSQL en 272,9 s, sin intervención manual.*
+> **[FOTO GUARDADA] Figura 4.11 c)** Archivo `despues_real_gmml.png`. Pie: *c) Reportes del 24 y el 25/09/2026 incorporados al tablero.*
 >
-> Título general: **Figura 4.9. Demostración de la carga incremental en AWS con datos simulados de ingreso a planta (marcados DEMO).**
+> **[FOTO GUARDADA] Figura 4.11 d)** Archivo `despues_real_productores.png`. Pie: *d) Precios del reporte del 05/01/2026 del Mercado de Productores de Santa Anita.*
+>
+> Título general: **Figura 4.11. Carga de tres reportes reales de MIDAGRI desde el portal.**
 
-<!-- ACTUALIZADO (28/11/2026): regla y alcance de los datos sintéticos de la demostración -->
+<!-- ACTUALIZADO (29/11/2026): los datos sintéticos solo se generan en vivo durante la demostración, desde enero de 2025; no se precargan -->
 
 **Datos sintéticos: regla, umbral y alcance.** La fuente oficial del ingreso a planta (Gerencia Regional de Agricultura de La Libertad) se publica una vez al año y aún no incluye 2025, de modo que con datos reales el modelo solo recibiría un dato nuevo por año. Para demostrar en vivo que el modelo ya entrenado reacciona a datos nuevos se usan datos sintéticos, generados con una regla documentada a partir de los datos reales (`scripts/generar_demo_agroindustria.py`):
 
@@ -2258,19 +2270,13 @@ El tablero incluye además el plan del año por mes con el ingreso real de los m
 
 El umbral con el que se comparan es la banda del plan anual: el plan (promedio de 3 años) ± el WAPE histórico de cada cultivo (41,6 % en alcachofa y 29,7 % en espárrago). Como cada mes simulado queda entre 0,825 y 1,375 veces el plan, en espárrago los meses con variación mayor a 1,18 salen por encima de la banda y el panel del plan los muestra como desviación; en alcachofa, cuya banda es más ancha, quedan dentro.
 
-Los datos sintéticos **no se usan para entrenar** el modelo, que sigue entrenado con datos reales hasta 12/2024, **ni para calcular métricas** (la Tabla 4.3 usa solo los años reales 2019–2024) **ni para extraer conclusiones de negocio**. Entrenar con ellos sería circular, porque se generan con el mismo promedio de 3 años que sirve de línea base. Para la exposición, 2025 se completa con datos DEMO antes de la sesión, de modo que la demostración en vivo genera meses de 2026; el plan 2026 que se ve entonces se apoya en un 2025 simulado y demuestra el funcionamiento del sistema, no un plan real.
+Los datos sintéticos **no se usan para entrenar** el modelo, que sigue entrenado con datos reales hasta 12/2024, **ni para calcular métricas** (la Tabla 4.3 usa solo los años reales 2019–2024) **ni para extraer conclusiones de negocio**. Entrenar con ellos sería circular, porque se generan con el mismo promedio de 3 años que sirve de línea base. Solo se generan durante la demostración en vivo: antes de ella el tablero contiene únicamente datos reales, y los meses sintéticos (desde enero de 2025) se crean y se suben frente al evaluador, anunciados como tales, y se retiran después con `infra/aws/retirar_demo.sh`. El valor del pronóstico se sustenta con la validación 2019–2024 sobre datos reales (Figura 4.6), no con estos datos.
 
-**Prueba con datos reales.** El 28/11/2026 se subieron juntos desde el portal tres reportes reales de MIDAGRI: los del Gran Mercado Mayorista de Lima del 24 y el 25/09/2026 y el del Mercado de Productores de Santa Anita del 05/01/2026. El servicio los detectó 44 s después de la carga y el pipeline los procesó en una sola corrida de 332,2 s (Bronze 35,0 s; Silver abastecimiento 44,8 s; Silver Mercado de Productores 37,7 s; Gold 89,0 s; modelo 45,5 s; PostgreSQL 57,1 s). En el tablero, los registros de abastecimiento pasaron de 72 a 76, el último reporte del GMML pasó al 25/09/2026 y la tabla del Mercado de Productores mostró los precios del 05/01/2026. El pronóstico no cambió, como corresponde, porque estos archivos no son de ingreso a planta.
+**Señal de oferta en campo.** <!-- ACTUALIZADO (29/11/2026) --> El tablero suma el panel «Oferta en campo frente al año anterior»: variación de la producción en campo de espárrago y alcachofa del último año con datos frente a los mismos meses del año anterior. Por debajo de −5 % indica que la oferta cae y que compras debería asegurar volumen antes y cerca del límite superior de la banda del plan; por encima de +5 %, que el plan base alcanza. Es una señal de contexto para la decisión de compra, no una variable del modelo, y no está validada como predictor del ingreso a planta, porque no hay ingreso de 2025 con qué comprobarla.
 
-> **[FOTO GUARDADA] Figura 4.11 a)** Archivo `despues_real_estado.png`. Pie: *a) Corrida con los 3 reportes reales subidos juntos desde el portal: 332,2 s en total.*
->
-> **[FOTO GUARDADA] Figura 4.11 b)** Archivo `despues_real_resumen.png`. Pie: *b) Tablero después de la carga: 76 registros de abastecimiento y último reporte del GMML del 25/09/2026.*
->
-> **[FOTO GUARDADA] Figura 4.11 c)** Archivo `despues_real_gmml.png`. Pie: *c) Reportes del 24 y el 25/09/2026 incorporados al tablero.*
->
-> **[FOTO GUARDADA] Figura 4.11 d)** Archivo `despues_real_productores.png`. Pie: *d) Precios del reporte del 05/01/2026 del Mercado de Productores de Santa Anita.*
->
-> Título general: **Figura 4.11. Carga de tres reportes reales de MIDAGRI desde el portal.**
+**Demostración en vivo.** Tiene dos partes. Primero, con datos reales, se suben desde el portal los 12 Excel provinciales de la campaña 2025–2026. Antes de la carga, el panel de oferta en campo no tiene año anterior comparable; en la prueba local, después de la carga mostró la producción real de espárrago de enero a julio de 2026 (88 315 t) frente a los mismos meses de 2025 (89 417 t): −1,2 %, dentro del rango en que el plan base alcanza. El pronóstico del ingreso a planta no cambia, porque el modelo no usa la producción en campo. Después, para mostrar el modelo, se descargan y suben meses sintéticos de ingreso a planta desde enero de 2025: el último dato y el pronóstico vigente avanzan, y la fecha de entrenamiento sigue en 12/2024.
+
+> **[CAPTURA PENDIENTE] Figura 4.12.** Panel «Oferta en campo frente al año anterior» antes y después de subir la campaña 2025–2026, y «Producción mensual por cultivo» hasta julio de 2026.
 
 > **[PENDIENTE OE3]** Agregar aquí la comparación de tiempos de la consulta de línea base (manual frente a plataforma) cuando el equipo la mida.
 
@@ -2353,43 +2359,42 @@ Los datos sintéticos **no se usan para entrenar** el modelo, que sigue entrenad
 
 # 6. Valor generado, conclusiones y recomendaciones
 
-Esta es la sección que decide si el proyecto aportó valor o se quedó en el uso de tecnología. Es también la que más pesa en la medición final.
+<!-- ACTUALIZADO (29/11/2026): secciones 6.1 a 6.3 redactadas; reemplazan el texto guía de la plantilla -->
 
-> **[PENDIENTE CIERRE]** Las secciones 6.1, 6.2 y 6.3 se redactan al terminar el proyecto, porque dependen de la prueba de escalabilidad y de la corrida completa en el cluster de AWS, y de la medición del tiempo de la consulta manual (OE3). Al redactarlas se elimina el texto guía de la plantilla que sigue.
+El valor del proyecto se mide contra la línea base de la sección 1.4. La decisión que se apoya es cuánta materia prima asegurar con proveedores terceros, y la referencia es lo ocurrido en 2023, cuando Danper compró 83,2 % de la alcachofa planificada (21 315 de 25 623 t) y 97,5 % del espárrago (5 965 de 6 117 t). Todas las cifras de esta sección salen de la validación 2019–2024 con datos reales (`reportes/modelo/metricas.csv`) y de la serie oficial de ingreso a planta de la Gerencia Regional de Agricultura de La Libertad.
 
 ### 6.1. Trazabilidad del valor
 
-Complete una fila por cada recomendación. Una recomendación que no pueda llenar todas las columnas todavía no está lista.
+**Tabla 6.1 Trazabilidad de las recomendaciones**
 
-Responsable en | Efecto estimado sobre la
-
-Objetivo | Hallazgo del análisis | Decisión propuesta
-
-la empresa | línea base
-
-<!-- Página 63 del PDF -->
-
-Responsable en | Efecto estimado sobre la
-
-Objetivo | Hallazgo del análisis | Decisión propuesta
-
-la empresa | línea base
+| Objetivo | Hallazgo del análisis | Decisión propuesta | Responsable en la empresa | Efecto estimado sobre la línea base |
+|---|---|---|---|---|
+| OE2 | Planificar con la historia subestima el ingreso anual: el método recomendado (promedio de 3 años) quedó por debajo del real en 5 de 6 años en alcachofa (−15,7 % en promedio) y en 4 de 5 en espárrago (−16,4 %). Corregir el plan multiplicándolo por el sesgo pasado no reduce el error en la validación | Firmar los compromisos firmes con terceros por el plan base y negociar volumen flexible (contratos con opción o proveedores precalificados) hasta el límite superior de la banda: plan + 41,6 % en alcachofa y + 29,7 % en espárrago | Jefatura de compras de materia prima | En la validación, el límite superior de la banda cubrió el ingreso real en 8 de 11 campañas (5 de 6 en alcachofa y 3 de 5 en espárrago). Meta: cumplimiento de la compra a terceros de alcachofa de 83,2 % (2023) a 95 % o más |
+| OE2 y OE3 | La alcachofa concentra el 74,4 % de su ingreso anual a planta entre agosto y octubre (116 210 de 156 158 t en 2024). El espárrago se reparte en el año: ese trimestre es el 20,4 % (2023) | Cerrar antes de agosto los contratos de alcachofa para cubrir tres cuartas partes del volumen anual del plan, y dimensionar recepción y capacidad de planta para ese trimestre | Operaciones de planta y jefatura de compras | Reducir la compra de último momento en campaña, la más cara y la de menor calidad. Se verifica con el indicador «Pico ago–oct» del tablero cada campaña |
+| OE2 | El error mensual del plan es alto (WAPE 41,6 % en alcachofa y 29,7 % en espárrago) y ningún modelo de Spark MLlib lo mejora con la historia de la propia serie | Usar el plan siempre con su banda, revisar cada año el sesgo del tablero (meta: entre −5 % y +5 %) y no comprometer volúmenes por proveedor individual con este plan | Planeamiento agrícola | Evitar decisiones con una precisión que el plan no tiene. Línea base técnica: WAPE 36,9 %; meta: no superarlo al sumar variables de siembra y clima (sección 6.4) |
+| OE1 y OE3 | Antes del proyecto, ninguna de las 6 dimensiones (producción, precios, costos, abastecimiento, agroindustria y exportaciones) estaba integrada; hoy las 6 están en Gold y en el tablero, y un archivo nuevo llega al tablero en unos 5 minutos sin intervención | Usar el tablero como fuente única de la reunión de planeamiento de compras de cada campaña, en lugar de consolidar a mano los Excel y PDF de cada institución | Gerencia de abastecimiento agrícola | Dimensiones integradas: de 0 de 6 a 6 de 6. Tiempo de la consulta consolidada: de [PENDIENTE OE3] a [PENDIENTE OE3] |
 
 ### 6.2. Conclusiones
 
-Responda uno por uno a los objetivos de la subsección 1.5, indicando si se cumplieron y con qué evidencia. Declare también lo que no se logró y por qué; un objetivo no alcanzado con un análisis honesto de la causa vale más que una afirmación de éxito sin respaldo.
+**Objetivo general.** Se cumplió. La plataforma integra información pública de producción, precios, costos, abastecimiento, agroindustria y exportaciones de La Libertad, corre en un cluster de Hadoop y Spark en AWS y entrega a Danper un plan mensual de ingreso de materia prima con su margen de error, publicado en un tablero con una URL fija.
+
+**OE1: integrar las seis dimensiones en una capa procesada.** Se cumplió. Las seis dimensiones están en la capa Gold (26 tablas del modelo dimensional y de indicadores) y en PostgreSQL, a partir de 181 archivos de 9 fuentes. El pipeline se reconstruyó desde cero en un entorno nuevo y en el cluster de AWS con los mismos resultados (secciones 0.2 y 3.2). Lo que no se logró es que todas las dimensiones tengan la misma cobertura: algunos productos y periodos no tienen datos en todas las fuentes, y esos vacíos se tratan como faltantes y no como ceros (sección 3.4).
+
+**OE2: un modelo con error menor que un modelo base.** No se cumplió. Con validación hacia adelante 2019–2024, el mejor modelo de Spark MLlib (regresión lineal) obtuvo un WAPE de 38,6 %, frente a 36,9 % del promedio de los 3 años anteriores (Tabla 4.3). La causa es que el ingreso a planta depende de choques anuales de clima, siembra y mercado que no están en la propia historia de la serie, y 312 meses válidos no alcanzan para aprenderlos. El resultado se reporta sin ajustar el modelo a los años de prueba. Aun así, la evaluación produjo el hallazgo de mayor valor para la empresa: cualquier plan basado en la historia subestima el volumen anual, lo que explica la recomendación de la Tabla 6.1. El objetivo se redactó al inicio para «producción, precio o volumen exportado»; la variable final fue el ingreso de materia prima a planta, por estar más ligada a la decisión de compra y tener 15 años de historia (sección 4.3).
+
+**OE3: capa de consumo y reducción del tiempo de consulta.** La capa de consumo se cumplió: tablero de Grafana con 5 indicadores de abastecimiento, cada uno con definición, fórmula, frecuencia y responsable, filtros por cultivo, región y mes, y actualización automática con cada carga (sección 4.4). La reducción del tiempo de consulta: [PENDIENTE OE3: tiempo manual, tiempo con la plataforma y porcentaje de reducción frente a la meta del 70 %].
+
+**Sobre el uso de Big Data.** Con el volumen real, el procesamiento cabe en un solo equipo. La prueba de escalabilidad mostró dónde deja de bastar: con 1 000 veces el volumen, un equipo de 4 núcleos ya no mejora con más hilos, mientras que el cluster de AWS pasó de 56,0 a 24,0 s al pasar de 1 a 3 workers (sección 3.7).
 
 ### 6.3. Recomendaciones de negocio
 
-Desarrolle en prosa las recomendaciones de la tabla anterior. Cada una debe indicar qué hacer, sobre qué segmento, con qué resultado esperado y a partir de qué evidencia del análisis.
+**1. Asegurar volumen flexible por encima del plan base.** La jefatura de compras de materia prima debería firmar los compromisos firmes con proveedores terceros por el plan base de cada mes y negociar, antes de la campaña, volumen adicional con opción de compra hasta el límite superior de la banda: plan + 41,6 % en alcachofa y + 29,7 % en espárrago. La evidencia es que el plan basado en la historia quedó por debajo del ingreso real en 9 de 11 campañas evaluadas (−15,7 % en alcachofa y −16,4 % en espárrago, en promedio), mientras que el límite superior de la banda lo cubrió en 8 de 11. Se descartó corregir el plan multiplicándolo por el sesgo pasado, porque en la validación no redujo el error. El resultado esperado es acercar el cumplimiento de la compra a terceros de alcachofa del 83,2 % de 2023 al 95 % o más, pagando la opción solo por el volumen que no se usa.
 
-Formulación insuficiente | Formulación adecuada
+**2. Cerrar la compra de alcachofa antes de agosto.** El 74,4 % del ingreso anual de alcachofa a planta ocurre entre agosto y octubre (2024). Operaciones de planta y la jefatura de compras deberían cerrar antes de agosto los contratos que cubren tres cuartas partes del volumen anual del plan y preparar la recepción para ese trimestre. Así se reduce la compra de último momento, que es la más cara y la de menor calidad. En espárrago no aplica, porque su ingreso se reparte en el año (20,4 % en ese trimestre).
 
-«Lanzar una campaña de retención con 20 % de descuento dirigida a clientes de 25 a 35 años sin compras en los últimos 60 días, segmento que el modelo
+**3. Usar el plan como rango, no como cifra exacta.** El planeamiento agrícola debería presentar siempre el plan con su banda, revisar el sesgo en el tablero al cerrar cada año (meta: entre −5 % y +5 %) y no usar este plan regional para fijar volúmenes por proveedor individual. La evidencia es el WAPE de 41,6 % en alcachofa y 29,7 % en espárrago, y que ningún modelo de aprendizaje automático lo mejoró con los datos disponibles.
 
-«La empresa debe mejorar su estrategia de marketing.» | identifica con 90 % de probabilidad de abandono y que
-
-concentra el 31 % de la facturación en riesgo. Responsable: jefatura comercial. Efecto estimado: reducir la tasa de abandono mensual de 3.1 % a 2.4 %.»
+**4. Consolidar la información en la plataforma.** La gerencia de abastecimiento agrícola debería usar el tablero como fuente única de la reunión de planeamiento de cada campaña. Hoy las 6 dimensiones están integradas y un reporte nuevo llega al tablero en unos 5 minutos; antes había que reunir a mano archivos de MIDAGRI, la Gerencia Regional, INEI y SUNAT. Resultado esperado: [PENDIENTE OE3].
 
 ### 6.4. Trabajo futuro
 
@@ -2397,9 +2402,9 @@ concentra el 31 % de la facturación en riesgo. Responsable: jefatura comercial.
 
 | Mejora | Problema que resolvería |
 |---|---|
-| Incorporar variables que anticipen los choques: intención de siembra y superficie instalada (MIDAGRI) y clima (SENAMHI), con varios años de historia | Ningún modelo supera hoy a la línea base estacional porque la serie depende de choques de clima y de siembra que no están en su propia historia (sección 4.3) |
+| Incorporar variables que anticipen los choques: siembras y superficie en verde por campaña, que la Gerencia Regional de Agricultura publica desde la campaña 2000–2001 en el mismo formato que ya procesa Silver, y clima (SENAMHI) | Ningún modelo supera hoy a la línea base estacional porque la serie depende de choques de clima y de siembra que no están en su propia historia (sección 4.3) |
 | Usar datos internos de Danper: contratos con proveedores, volumen comprado por mes y por fundo | La serie actual es regional y no separa cuánto corresponde a Danper; con datos propios el plan y el sesgo se medirían sobre la operación real. Requiere el cumplimiento de la Ley N.º 29733 descrito en la sección 5.4 |
-| Descargar automáticamente los reportes GMML y subirlos al bucket S3 | Hoy los PDF se agregan manualmente a la carpeta de datos; con la descarga automática y `run_pipeline.py --vigilar` el tablero se actualizaría sin intervención |
+| Descargar automáticamente los reportes GMML y subirlos al bucket S3 | Hoy los PDF se descargan a mano de gob.pe y se suben por el portal de carga; con una descarga programada, el tablero se actualizaría sin intervención |
 | Llevar las metas de compra del Reporte de Sostenibilidad a la tabla Silver de sostenibilidad | El indicador "Meta 2023" está escrito en la consulta del tablero y no pasa por la tabla de control (sección 5.2) |
 | Reemplazar `ID_PROD` de la ENA por un hash con sal en Silver, o eliminarlo | Reduce el riesgo de reidentificación que permanece en Silver (sección 5.1) |
 | Ampliar el modelo a otros cultivos de Danper y a otras regiones | El modelo actual solo cubre espárrago y alcachofa en La Libertad (sección 5.3) |
@@ -2407,7 +2412,17 @@ concentra el 31 % de la facturación en riesgo. Responsable: jefatura comercial.
 
 # 7. Anexos
 
-• Enlace al repositorio, con README que permita reproducir la solución desde cero: requisitos del entorno, pasos de instalación, orden de ejecución de los scripts y datos de muestra. • Constancia de autorización de la empresa, cuando los datos hayan sido cedidos. • Declaración de uso de herramientas de IA generativa, según el formato del Anexo A. • Evidencias de la ejecución: capturas o registro de las corridas relevantes, de las mediciones de rendimiento y de la prueba de escalabilidad. • Referencias bibliográficas y fuentes de datos, en normas APA 7.ª edición, incluida la licencia de uso de cada conjunto.
+<!-- ACTUALIZADO (29/11/2026): reemplaza la lista de la plantilla -->
+
+| Anexo | Contenido |
+|---|---|
+| A | Declaración de uso de herramientas de IA generativa, firmada por los integrantes |
+| B | Lista de verificación previa a la entrega, con el estado de cada punto |
+| C | Diccionario de datos del proyecto (archivo Excel) |
+| D | Repositorio: README con requisitos, instalación, orden de ejecución y datos de muestra |
+| E | Acceso a la plataforma en vivo |
+
+No se adjunta constancia de autorización porque todos los datos provienen de fuentes públicas (sección 3.1). Las evidencias de ejecución (corridas, mediciones de rendimiento y prueba de escalabilidad) están en las figuras de las secciones 3.2 a 3.7 y en la carpeta `reportes/` del repositorio. Las referencias, incluidas las fuentes de datos y sus condiciones de uso, se listan al final del informe.
 
 <!-- Página 64 del PDF -->
 
@@ -2449,7 +2464,8 @@ interpretación de conceptos resultados obtenidos relacionados con los modelos e
 
 | Herramienta | Uso que se le dio | Sección del informe | Verificación realizada |
 |---|---|---|---|
-| Claude (Anthropic) | Asistencia para corregir y ampliar el código del pipeline (carga incremental, publicación en PostgreSQL, tablero, modelo con Spark MLlib, pruebas de escalabilidad y caché, scripts del cluster) y para actualizar la redacción del informe | 0, 1.4, 2, 3.2 a 3.8, 4.3, 4.4, 5 y 6.4 | Ejecución de los scripts en el entorno del equipo; las cifras del informe se contrastaron con los reportes que generan los scripts (`reportes/`) y con las tablas de PostgreSQL |
+| Claude (Anthropic) | Apoyo en la programación y corrección de scripts del pipeline, del modelo, del tablero y del despliegue en AWS, y en la revisión de la redacción del informe | Secciones 0 a 6 y anexos | Ejecución de los scripts en el entorno del equipo y en el cluster; las cifras del informe se contrastaron con los reportes que generan los scripts (`reportes/`) y con las tablas de PostgreSQL |
+| Gemini (Google) | Dibujo de los diagramas de arquitectura y de despliegue a partir de una descripción escrita por el equipo | Figuras 2.1 y 2.2 | Cada versión se comparó con lo implementado y se corrigieron las flechas y los textos que no coincidían |
 
 ![Imagen de la página 64](Danper_G07_imagenes/pagina_64_imagen_25.jpg)
 
@@ -2465,11 +2481,23 @@ ______________________
 
 # Anexo B. Lista de verificación previa a la entrega
 
-<!-- Página 65 del PDF -->
+<!-- ACTUALIZADO (29/11/2026): lista marcada por el equipo. Revisar y marcar los puntos pendientes antes de entregar. -->
 
-Revise estos puntos antes de subir el informe. Los cuatro primeros son requisitos de admisibilidad.
-
-• El repositorio es accesible y el README permite reproducir la solución desde cero. • Existe evidencia de al menos una corrida completa del pipeline. • La ficha de procedencia está completa para cada fuente, con su entidad publicadora o la constancia de la empresa. • La declaración del Anexo A está completa y firmada por todos los integrantes. • La empresa es real y está identificada; no hay datos sintéticos en el análisis ni en el modelo. • La línea base del negocio está declarada con su fuente y su fecha. • La prueba de escalabilidad está ejecutada y reportada con tiempos. • La prueba de sustitución de componentes está respondida por escrito. • Cada recomendación completa las cinco columnas de la tabla de trazabilidad del valor. • El texto guía en cursiva de la plantilla fue eliminado en su totalidad. • Los diagramas corresponden a lo implementado y no a la versión inicial del diseño. • Las métricas del informe coinciden con las que produce el código del repositorio. • Ningún dato personal identificable aparece en el informe, en las capturas ni en el repositorio.
+| Punto | Estado | Evidencia |
+|---|---|---|
+| El repositorio es accesible y el README permite reproducir la solución desde cero | ☒ | Anexo D; reconstrucción completa en un entorno nuevo el 17/11/2026 (sección 0.2) |
+| Existe evidencia de al menos una corrida completa del pipeline | ☒ | Corrida completa en el cluster de AWS (Figura 3.2-C) |
+| La ficha de procedencia está completa para cada fuente | ☒ | Sección 3.1, nueve fichas |
+| La declaración del Anexo A está completa y firmada por todos los integrantes | ☐ | Pendiente de firmas |
+| La empresa es real y está identificada; no hay datos sintéticos en el análisis ni en el modelo | ☒ | Los datos DEMO solo se generan en vivo para demostrar el modelo y se retiran después; no entran al entrenamiento, a las métricas ni a las conclusiones (sección 4.4) |
+| La línea base del negocio está declarada con su fuente y su fecha | ☒ | Tabla 1.2 |
+| La prueba de escalabilidad está ejecutada y reportada con tiempos | ☒ | Tablas 3.6 a 3.8-B |
+| La prueba de sustitución de componentes está respondida por escrito | ☒ | Sección 2.3 |
+| Cada recomendación completa las cinco columnas de la tabla de trazabilidad del valor | ☒ | Tabla 6.1 |
+| El texto guía de la plantilla fue eliminado en su totalidad | ☒ | Revisar de nuevo al pasar a Word |
+| Los diagramas corresponden a lo implementado | ☒ | Figuras 2.1 y 2.2 |
+| Las métricas del informe coinciden con las que produce el código | ☒ | `reportes/modelo/metricas.csv` y `reportes/escalabilidad/` |
+| Ningún dato personal identificable aparece en el informe, en las capturas ni en el repositorio | ☒ | Sección 5.1; capturas con la cuenta de AWS tapada |
 
 # Anexo C. Diccionario de datos del proyecto
 
@@ -2503,7 +2531,7 @@ La prueba paso a paso está al inicio del README del repositorio. Estos son los 
 
 La plataforma está encendida desde el día anterior a la sustentación hasta el final de la evaluación; fuera de ese periodo las instancias se apagan para no generar costos y la URL no responde.
 
-## Referencias sugeridas
+# Referencias
 
 <!-- Página 66 del PDF -->
 
@@ -2546,3 +2574,25 @@ White, T. (2015). Hadoop: The definitive guide (4th ed.). O'Reilly Media.
 Zaharia, M., Xin, R. S., Wendell, P., Das, T., Armbrust, M., Dave, A., Meng, X., Rosen, J., Venkataraman, S., Franklin, M. J., Ghodsi, A., Gonzalez, J., Shenker, S., & Stoica, I. (2016). Apache Spark: A unified engine
 
 for big data processing. Communications of the ACM, 59(11), 56–65. | https://doi.org/10.1145/2934664
+
+<!-- ACTUALIZADO (29/11/2026): fuentes de datos en APA con sus condiciones de uso, como pide la plantilla -->
+
+## Fuentes de datos
+
+Danper Trujillo S.A.C. (s. f.). *Reportes de sostenibilidad 2022, 2023 y 2024* [Documentos PDF]. https://danper.com/. Documento público de la empresa.
+
+Gerencia Regional de Agricultura La Libertad. (s. f.-a). *Producción agrícola mensual por provincias y distritos de La Libertad, campañas 2024–2025 y 2025–2026* [Conjunto de datos]. https://agrolalibertad.gob.pe/estadisticas-agropecuarias-agricola-2025-2026/. Datos abiertos de acceso público.
+
+Gerencia Regional de Agricultura La Libertad, Oficina de Información Agraria. (s. f.-b). *Agroindustria de espárrago y alcachofa en La Libertad, 2010–2024* [Conjunto de datos]. Datos abiertos de acceso público.
+
+Gerencia Regional de Agricultura La Libertad. (s. f.-c). *Agroexportación de La Libertad por cultivo, 2012–2023* [Conjunto de datos]. Datos abiertos de acceso público.
+
+Instituto Nacional de Estadística e Informática. (2026). *Encuesta Nacional Agropecuaria 2025* [Microdatos]. https://proyectos.inei.gob.pe/microdatos/. Uso estadístico sujeto al secreto estadístico (D. Leg. N.º 604).
+
+Ministerio de Desarrollo Agrario y Riego. (2024–2026a). *Reporte de ingreso y precios en el Gran Mercado Mayorista de Lima* [Reportes PDF]. https://www.gob.pe/institucion/midagri/informes-publicaciones. Información pública (Ley N.º 27806).
+
+Ministerio de Desarrollo Agrario y Riego. (2024–2026b). *Reporte de ingreso y precios en el Mercado Mayorista de Productores* [Reportes PDF]. https://www.gob.pe/institucion/midagri/informes-publicaciones. Información pública (Ley N.º 27806).
+
+Ministerio de Desarrollo Agrario y Riego. (s. f.). *Costos de jornales, alquiler de tractor agrícola y alquiler de yunta por región* [Conjunto de datos]. Datos abiertos de acceso público.
+
+Superintendencia Nacional de Aduanas y de Administración Tributaria. (2024–2026). *Exportaciones de Danper Trujillo S.A.C.* [Registros aduaneros]. Registro oficial de comercio exterior, de acceso público.
