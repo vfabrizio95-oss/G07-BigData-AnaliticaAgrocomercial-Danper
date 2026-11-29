@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import pandas as pd
 import config
 
@@ -9,10 +10,10 @@ def extraer_datos_agricolas(ruta_datos=RUTA_DATOS):
     registros = []
 
     for archivo in sorted(ruta_datos.glob("*.xlsx")):
+        # "PROVINCIA VIRU_2025-2026" -> "VIRU" (la campaña sale del nombre)
         provincia = (
-            archivo.stem
+            re.sub(r"_\d{4}-\d{4}$", "", archivo.stem)
             .replace("PROVINCIA ", "")
-            .replace("_2024-2025", "")
             .replace("_", " ")
         )
 
