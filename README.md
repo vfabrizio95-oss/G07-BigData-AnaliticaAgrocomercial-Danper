@@ -1,8 +1,8 @@
 # G07 - Big Data y Analítica Agrocomercial para Danper
 
-## Aplicación en vivo: guía del evaluador
+## Aplicación en vivo: cómo probarla
 
-La plataforma está desplegada en AWS (cluster de 1 master y 3 workers en Amazon EC2, Amazon RDS y Amazon S3) y se puede probar sin instalar nada. La **URL** y la **contraseña** de la carga de datos están en el informe del proyecto (Anexo: guía del evaluador); aquí aparecen como `<URL>` y `<CONTRASEÑA>`.
+La plataforma está desplegada en AWS (cluster de 1 master y 3 workers en Amazon EC2, Amazon RDS y Amazon S3) y se puede probar sin instalar nada. La **URL** y la **contraseña** de la carga de datos están en el informe del proyecto (anexo «Acceso a la plataforma en vivo»), porque este repositorio es público; aquí aparecen como `<URL>` y `<CONTRASEÑA>`.
 
 | Qué | Dirección | Acceso |
 |---|---|---|
@@ -13,14 +13,29 @@ La plataforma está desplegada en AWS (cluster de 1 master y 3 workers en Amazon
 
 **Prueba de punta a punta (unos 6 minutos):**
 
-1. En `<URL>/estado`, anotar el **último dato de ingreso a planta** (por ejemplo, `2024-12`), los meses del **pronóstico vigente** y la fecha **«entrenado con datos hasta»** del modelo.
-2. En `<URL>/carga`, ingresar con `admin` y la contraseña, elegir **6 meses** y pulsar **«Inyectar dato de prueba»**. Se cargan seis meses **simulados** de ingreso de materia prima a planta (alcachofa y espárrago), con el formato de la fuente oficial y marcados `DEMO`.
-3. En `<URL>/estado`, la fase pasa de «esperando la sincronización con S3» a «procesando», con cada etapa (Bronze → Silver → Gold → Modelo (aplicar) → PostgreSQL) y sus segundos, y a «terminado» unos 4 minutos después (la detección tarda hasta 2 minutos: unos 6 en total).
-4. Comprobar el resultado: el último dato y el pronóstico vigente avanzaron seis meses, y la fecha de entrenamiento del modelo **no cambió** (el modelo ya entrenado se aplica con `transform()`, no se reentrena). En el tablero, sin recargar la página, cambian «Último dato de ingreso a planta», el panel «Pronóstico vigente» y el ingreso real frente al plan anual.
+1. En `<URL>/estado`, anotar el **último dato de ingreso a planta**, los meses del **pronóstico que llega al tablero** y el mes **«entrenado con datos hasta»** del modelo.
+2. En `<URL>/carga`, ingresar con `admin` y la contraseña. En **«1 · Generar datos sintéticos»**, elegir los meses (por ejemplo, 6) y pulsar **«Descargar .zip»**: se descargan dos Excel (alcachofa y espárrago) con meses **sintéticos** de ingreso a planta, calculados a partir de los datos reales y marcados `DEMO`.
+3. En **«2 · Subir archivos»**, arrastrar el `.zip` (o los dos Excel) a la zona de carga y pulsar **«Subir»**.
+4. En `<URL>/estado`, la fase pasa de «Esperando el archivo» (la sincronización con S3 tarda hasta 2 minutos) a «Procesando», con cada etapa (Bronze → Silver → Gold → Modelo → PostgreSQL) y sus segundos, y a «Terminado» unos 4 minutos después.
+5. Comprobar el resultado: el último dato y el pronóstico avanzaron los meses cargados, y el mes de entrenamiento del modelo **no cambió** (el modelo ya entrenado se aplica con `transform()`, no se reentrena). En el tablero, sin recargar la página, cambian «Último dato de ingreso a planta», el panel «Pronóstico vigente» y el ingreso real frente al plan anual.
 
-La prueba se puede repetir: cada vez se cargan los meses siguientes (2, 4 o 6). También se pueden subir archivos propios en `<URL>/carga`, hasta 10 a la vez, que se procesan juntos en una sola corrida: un Excel `.xlsx` de ingreso a planta con el formato de la fuente (cuadro 7 o 64; hay ejemplos descargables en la misma página) o un PDF de MIDAGRI con su nombre original: el reporte del Gran Mercado Mayorista de Lima (`...-mercado-mayorista-de-lima-DD-MM-AAAA.pdf`, cambia los paneles del GMML) o el del Mercado de Productores de Santa Anita (`...-mercado-mayorista-de-productores-DD-MM-AAAA.pdf`, cambia la tabla de ese mercado). Un archivo con otro formato se rechaza con un mensaje que explica el motivo.
+La prueba se puede repetir: cada descarga continúa desde el último mes subido (1, 2, 3, 6 o 12 meses; un lote no pasa de diciembre). En la misma zona de carga también se pueden subir archivos reales, hasta 10 a la vez, que se procesan juntos en una sola corrida: un Excel `.xlsx` de ingreso a planta con el formato de la fuente (cuadro 7 o 64) o un PDF de MIDAGRI con su nombre original: el reporte del Gran Mercado Mayorista de Lima (`...-mercado-mayorista-de-lima-DD-MM-AAAA.pdf`, cambia los paneles del GMML) o el del Mercado de Productores de Santa Anita (`...-mercado-mayorista-de-productores-DD-MM-AAAA.pdf`, cambia la tabla de ese mercado, en la última fila plegada del tablero). Un archivo con otro formato se rechaza con un mensaje que explica el motivo.
 
-El detalle de los campos de `/api/estado` está en [docs/guia_evaluador.md](docs/guia_evaluador.md). Para recrear la plataforma desde cero, seguir las secciones 7 en adelante (entorno local) y el despliegue en AWS.
+`<URL>/api/estado` devuelve lo mismo que la página de estado en JSON, útil para revisar la prueba con un programa o un asistente de IA:
+
+| Campo | Significado |
+|---|---|
+| `fase` | `terminado`, `procesando`, `error` o «esperando la sincronización con S3» |
+| `servicio_ingesta_activo` | `true` si el servicio que vigila S3 revisó en los últimos minutos |
+| `ultima_carga` | Archivos recibidos por el portal, con hora y detalle |
+| `pipeline.etapas` | Cada etapa de la última corrida con su estado y segundos |
+| `modelo.ultimo_registro` | Último mes de ingreso a planta por cultivo |
+| `modelo.pronostico_vigente` | Pronóstico de los 3 meses siguientes: `prom_3a_t` (método recomendado) y `lineal_t` (Spark MLlib) |
+| `modelo.modelo_entrenado_hasta` | Último mes con el que se entrenó el modelo; no cambia al llegar datos |
+
+Los datos sintéticos existen porque la fuente oficial publica el ingreso a planta una vez al año y aún no incluye 2025. No se usan para entrenar el modelo ni para calcular sus métricas, y se retiran después de la evaluación con `infra/aws/retirar_demo.sh`.
+
+Para recrear la plataforma desde cero, seguir las secciones 7 en adelante (entorno local) y la guía de despliegue en AWS ([docs/despliegue_aws.md](docs/despliegue_aws.md)).
 
 ## 1. Descripción del proyecto
 
@@ -281,13 +296,13 @@ El primer arranque tarda unos minutos (Grafana crea su base interna).
 
 La fila incluye además el plan 2025 por mes, el pronóstico frente al valor real de 2019–2024 y el error de cada método por año.
 
-**Contenido del tablero:** KPI de abastecimiento, estado del pipeline (última publicación, filas y fecha del último reporte GMML, historial), abastecimiento y precios del GMML, exportaciones de Danper y regionales, producción e ingreso a planta agroindustrial, costos agrícolas por región y precios del Mercado de Productores. Filtros: cultivo y región.
+**Contenido del tablero:** KPI de abastecimiento, estado del pipeline (última publicación, filas y fecha del último reporte GMML, historial), abastecimiento y precios del GMML, exportaciones de Danper y regionales, producción e ingreso a planta agroindustrial, costos agrícolas por región y, en una fila plegada al final, precios de abarrotes del Mercado de Productores (contexto, no entra al modelo). Filtros: cultivo y región.
 
 **Demostración del pipeline incremental:** con `python scripts/run_pipeline.py --vigilar` en ejecución, copiar un PDF GMML nuevo a `~/proyecto_danper/datasets/abastecimiento/gmml_<año>/`. En unos 3 minutos cambian "Última publicación en PostgreSQL", "Registros de abastecimiento GMML" y "Último reporte GMML".
 
-**Demostración con el modelo:** `python scripts/generar_demo_agroindustria.py --salida /tmp/demo --factor 1.3` crea Excel **simulados** de ingreso a planta (enero y febrero del año siguiente al último dato, marcados "DEMO"). Al copiarlos a `datasets/agroindustria/` (en AWS: subirlos a `s3://<bucket>/datasets/agroindustria/`), el pipeline los lleva hasta Gold, aplica el modelo guardado y cambian "Último dato de ingreso a planta", el panel "Pronóstico vigente" y el real frente al plan. El script explica cómo retirarlos después. En AWS, la ingesta automática se activa una vez con `sudo bash infra/aws/activar_ingesta.sh`.
+**Demostración con el modelo:** `python scripts/generar_demo_agroindustria.py --salida /tmp/demo --factor 1.3` crea Excel **sintéticos** de ingreso a planta (enero y febrero del año siguiente al último dato, marcados "DEMO"); es lo mismo que descarga el portal en `/carga`. Al copiarlos a `datasets/agroindustria/` (en AWS: subirlos a `s3://<bucket>/datasets/agroindustria/`), el pipeline los lleva hasta Gold, aplica el modelo guardado y cambian "Último dato de ingreso a planta", el panel "Pronóstico vigente" y el real frente al plan. El script explica cómo retirarlos después. En AWS, la ingesta automática se activa una vez con `sudo bash infra/aws/activar_ingesta.sh`.
 
-**Portal público (AWS):** `sudo bash infra/aws/instalar_portal.sh` publica en una URL fija de CloudFront el tablero (`/`, solo lectura), la página de carga (`/carga`, con contraseña y el botón "Inyectar dato de prueba", que genera cada vez los dos meses siguientes) y el avance del pipeline (`/estado` y `/api/estado`). La prueba para el evaluador está en `docs/guia_evaluador.md`; los datos de prueba se retiran con `sudo bash infra/aws/retirar_demo.sh`.
+**Portal público (AWS):** `sudo bash infra/aws/instalar_portal.sh` publica en una URL fija de CloudFront el tablero (`/`, solo lectura), la página de carga (`/carga`, con contraseña: genera y descarga datos sintéticos y sube archivos reales o sintéticos, también en un `.zip`) y el avance del pipeline (`/estado` y `/api/estado`). La prueba de punta a punta está al inicio de este README; los datos de prueba se retiran con `sudo bash infra/aws/retirar_demo.sh`.
 
 ## 7.3 Despliegue en AWS
 
