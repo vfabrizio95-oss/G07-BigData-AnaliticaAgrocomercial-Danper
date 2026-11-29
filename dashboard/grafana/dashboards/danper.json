@@ -1811,7 +1811,7 @@
     {
       "id": 21,
       "type": "row",
-      "title": "Costos agrícolas y Mercado de Productores",
+      "title": "Costos agrícolas",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -1832,7 +1832,7 @@
       },
       "gridPos": {
         "h": 9,
-        "w": 12,
+        "w": 24,
         "x": 0,
         "y": 92
       },
@@ -1876,55 +1876,69 @@
       "timeFrom": "9y"
     },
     {
-      "id": 23,
-      "type": "table",
-      "title": "Mercado de Productores de Santa Anita (último reporte)",
-      "description": "",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
+      "id": 36,
+      "type": "row",
+      "title": "Contexto: precios de abarrotes en el Mercado de Productores de Santa Anita (no se usa en el modelo)",
+      "collapsed": true,
       "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 92
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 101
       },
-      "targets": [
+      "panels": [
         {
-          "refId": "A",
+          "id": 23,
+          "type": "table",
+          "title": "Mercado de Productores de Santa Anita (último reporte)",
+          "description": "Precios de abarrotes (aceite, arroz, azúcar, leche, menestras) del reporte de MIDAGRI del Mercado Mayorista de Productores de Santa Anita. Es contexto de precios mayoristas: no incluye alcachofa ni espárrago y no se usa en el modelo de abastecimiento.",
           "datasource": {
             "type": "grafana-postgresql-datasource",
             "uid": "danper-gold"
           },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT categoria AS \"Categoría\", producto AS \"Producto\", unidad_medida AS \"Unidad\", precio_hoy_soles AS \"Precio hoy (S/)\", variacion_porcentaje AS \"Variación (%)\" FROM gold.precios_mercado_productores WHERE fecha_reporte = (SELECT max(fecha_reporte) FROM gold.precios_mercado_productores) ORDER BY categoria, producto"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
+          "gridPos": {
+            "h": 9,
+            "w": 24,
+            "x": 0,
+            "y": 102
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT categoria AS \"Categoría\", producto AS \"Producto\", unidad_medida AS \"Unidad\", precio_hoy_soles AS \"Precio hoy (S/)\", variacion_porcentaje AS \"Variación (%)\" FROM gold.precios_mercado_productores WHERE fecha_reporte = (SELECT max(fecha_reporte) FROM gold.precios_mercado_productores) ORDER BY categoria, producto"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false,
+              "reducer": [
+                "sum"
+              ],
+              "fields": ""
             }
           }
-        },
-        "overrides": []
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "footer": {
-          "show": false,
-          "reducer": [
-            "sum"
-          ],
-          "fields": ""
         }
-      }
+      ]
     }
   ]
 }
