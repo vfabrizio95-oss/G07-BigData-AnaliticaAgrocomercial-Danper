@@ -30,6 +30,11 @@ Actualización del 26/11/2026 (rama feature/aws):
   guardado y aplicado en la carga incremental, ingesta automática desde S3 y ensayo
   de la demostración (portada, secciones 0.2, 0.4, 1.7, 2.4, 3.2, 3.7, 3.8, 4.3 y 4.4).
   Se agregaron CRISP-DM, RMSE e importancia de variables en la sección 4.3.
+- Etapa 8 (27-28/11/2026): portal público en una URL fija de Amazon CloudFront
+  (tablero de solo lectura, carga de datos con contraseña y estado del pipeline),
+  carga de varios archivos a la vez, datos sintéticos que se descargan y se suben a
+  mano, y prueba con 3 reportes reales de MIDAGRI (secciones 0.4, 2.4, 3.8 y 4.4,
+  Anexo E).
 -->
 
 <!-- Página 1 del PDF -->
@@ -253,7 +258,7 @@ Con la finalidad de evaluar el avance del proyecto, se realizó un seguimiento d
 | Optimización del procesamiento | 11 | Prueba de caché reproducible con `scripts/prueba_escalabilidad.py`. | Con 1 000 veces el volumen, la caché reduce 90 % el tiempo de las consultas repetidas (sección 3.6). |
 | Evaluación de escalabilidad | No diferenciada en el cronograma original | Prueba local con réplicas ×1 a ×1000 y de 1 a 8 hilos, con métricas de Spark. | Reemplaza a la prueba anterior, que no tenía respaldo en el código (sección 3.7). La medición con 1, 2 y 3 workers se hará en AWS. |
 | Capa de consumo | 12 | Gold publicado en PostgreSQL (29 tablas) y tablero en Grafana con 5 KPI de abastecimiento. | El tablero se actualiza solo cada 5 s (sección 4.4). |
-| Despliegue en la nube | No prevista | Scripts de instalación y configuración del cluster preparados y probados en contenedores. Entre el 25 y el 26/11/2026 se creó en AWS la infraestructura base: red privada, bucket S3 con los 181 archivos, roles de acceso, base de datos RDS PostgreSQL y contraseñas cifradas en Parameter Store (secciones 2.4 y 3.8). El 26/11/2026 se lanzó el cluster de 4 instancias EC2 (1 master y 3 workers) con Hadoop y Spark sobre YARN, se ejecutó la corrida completa (1 844 s), una carga incremental (215,9 s) y la prueba de escalabilidad con 1, 2 y 3 workers (secciones 3.2 y 3.7). | Las métricas del modelo en el cluster son idénticas a las del entorno local. El 27/11/2026 se levantó Grafana en el master, conectado a RDS y consultado por un túnel de Session Manager, y se ensayó la demostración: un archivo subido a S3 llegó al tablero, pasando por el modelo, en 272,9 s (secciones 3.2 y 4.4). |
+| Despliegue en la nube | No prevista | Scripts de instalación y configuración del cluster preparados y probados en contenedores. Entre el 25 y el 26/11/2026 se creó en AWS la infraestructura base: red privada, bucket S3 con los 181 archivos, roles de acceso, base de datos RDS PostgreSQL y contraseñas cifradas en Parameter Store (secciones 2.4 y 3.8). El 26/11/2026 se lanzó el cluster de 4 instancias EC2 (1 master y 3 workers) con Hadoop y Spark sobre YARN, se ejecutó la corrida completa (1 844 s), una carga incremental (215,9 s) y la prueba de escalabilidad con 1, 2 y 3 workers (secciones 3.2 y 3.7). | Las métricas del modelo en el cluster son idénticas a las del entorno local. El 27/11/2026 se levantó Grafana en el master, conectado a RDS y consultado por un túnel de Session Manager, y se ensayó la demostración: un archivo subido a S3 llegó al tablero, pasando por el modelo, en 272,9 s (secciones 3.2 y 4.4). Entre el 27 y el 28/11/2026 el tablero y un portal de carga quedaron publicados en una URL fija de CloudFront; tres reportes reales subidos juntos desde el portal llegaron al tablero en una sola corrida de 332,2 s (sección 4.4). |
 
 ### 0.3. Riesgos y mitigación
 
@@ -519,6 +524,9 @@ Silver | → | Gold.
 | 27/11/2026 | Guardar el modelo entrenado (`PipelineModel`) y aplicarlo con `transform()` a cada carga nueva | Reentrenar el modelo en cada carga | Entrenar es caro y no debe hacerse en la sustentación; un modelo ya entrenado se aplica en segundos a los datos nuevos | La etapa "Modelo (aplicar)" de `run_pipeline.py` tarda unos 43 s en el cluster y el resultado llega al tablero sin reentrenar. |
 | 27/11/2026 | Ingesta automática desde S3 con el servicio `danper-ingesta` | Ejecutar el pipeline a mano después de cada carga; página web de carga | Subir un archivo al bucket desde la consola no dispara el pipeline por sí solo; un servicio que vigila S3 lo automatiza sin crear recursos nuevos | Basta subir el archivo al bucket: en unos 5 minutos llega al tablero. Una página web de carga queda como trabajo futuro. |
 | 27/11/2026 | Ver Grafana, YARN y el Spark History Server por túneles de Session Manager, con un usuario IAM que solo puede abrir túneles al master | Abrir los puertos 3000, 8088 y 18080 a internet o a la IP del equipo | La API de YARN permite enviar trabajos sin autenticación; con el túnel ningún puerto queda expuesto | Usuario `danper-tunel` con la política `infra/aws/iam/politica_tunel.json`. |
+| 27/11/2026 | Publicar el tablero y una página de carga en una URL fija de Amazon CloudFront, delante de nginx en el master | Túnel de Session Manager también para el docente; balanceador de carga (ELB); abrir el puerto 80 a internet | El docente no tiene cuenta de AWS. CloudFront da HTTPS y una URL fija sin costo en la capa gratuita, y el master solo acepta tráfico que viene de CloudFront | Tablero en solo lectura sin iniciar sesión; carga de datos con usuario y contraseña; YARN y Spark siguen solo por túnel |
+| 28/11/2026 | Entregar los datos sintéticos como descarga (`.zip`) y subirlos con el mismo formulario que los archivos reales | Un botón que los genera y los carga directamente | La demostración debe recorrer el mismo camino que un archivo real y dejar claro qué se sube | Una sola zona de carga para archivos reales y sintéticos, que también acepta `.zip` |
+| 28/11/2026 | Llevar la tabla del Mercado de Productores a una fila plegada al final del tablero | Mantenerla junto a los costos agrícolas | Son precios de abarrotes, sin alcachofa ni espárrago, y no entran al modelo | El tablero empieza por abastecimiento y pronóstico; la tabla sigue integrada como contexto de precios |
 | 26/11/2026 | Red sin NAT Gateway: máquinas en subredes públicas sin puertos abiertos y base de datos en subredes privadas | Máquinas en subredes privadas con NAT Gateway | El NAT Gateway cobra por hora (unos US$ 32 al mes); con grupos de seguridad sin reglas de entrada desde internet se logra el mismo aislamiento | Las máquinas descargan programas por el Internet Gateway y leen S3 por un endpoint privado sin costo. |
 | 26/11/2026 | Instancias EC2 `m7i-flex.large` (2 vCPU, 8 GB) | `t3.small`, `t3.micro` y `c7i-flex.large` (1 a 4 GB) | Es el único tipo de la capa gratuita con memoria suficiente para un executor de Spark de 4 GB por worker | Se mantiene la configuración de YARN y Spark preparada para el cluster. |
 
@@ -995,7 +1003,9 @@ La solución se desarrolló en infraestructura local y se está desplegando en A
 | Contraseñas | `~/.pgpass` y `dashboard/.env` | AWS Systems Manager Parameter Store (SecureString, cifradas con KMS) | Creadas |
 | Red | Equipo local | VPC propia con subredes públicas (máquinas) y privadas (base de datos), sin NAT Gateway | Creada |
 | Acceso de administración | Terminal local | AWS Systems Manager Session Manager, sin puertos abiertos a internet | En uso |
-| Tablero | Grafana en Docker | Grafana en Docker en el master, consultado por un túnel de Session Manager | En funcionamiento (Figura 4.8) |
+| Tablero | Grafana en Docker | Grafana en Docker en el master, publicado en solo lectura por Amazon CloudFront (URL fija con HTTPS) | En funcionamiento (Figura 4.8) |
+| Portal de carga y estado | Sin equivalente | Aplicación Flask (gunicorn) en el master detrás de nginx y CloudFront: `/carga` con contraseña, `/estado` y `/api/estado` | En funcionamiento (Figura 4.10) |
+| Dirección pública | Sin equivalente | IP elástica del master y distribución de Amazon CloudFront; el grupo de seguridad `danper-web` solo admite tráfico de CloudFront | En funcionamiento (Figuras 2.5 y 3.14 i) |
 
 > **[FOTO GUARDADA] Figura 2.3.** Archivo `figura_2_3_instancias_ec2.png` (sin la columna de IPv4 pública). Pie: *Figura 2.3. Cluster del proyecto en Amazon EC2: 1 master y 3 workers `m7i-flex.large` en la zona us-east-2a.*
 
@@ -1005,7 +1015,9 @@ La solución se desarrolló en infraestructura local y se está desplegando en A
 
 > Título general: **Figura 2.4. Verificación del cluster en AWS con `estado_cluster.sh --prueba`.**
 
-> **[CAPTURA PENDIENTE] Figura 2.2. Diagrama de despliegue en AWS.** Se elabora al terminar el cluster: VPC con las subredes, las 4 instancias EC2, RDS en la subred privada, el bucket S3 y Parameter Store, con las conexiones entre ellos. Es el único diagrama que cambia respecto de la arquitectura de la Figura 2.1.
+> **[CAPTURA PENDIENTE] Figura 2.2. Diagrama de despliegue en AWS.** Debe mostrar: el usuario y el docente entrando por HTTPS a Amazon CloudFront; CloudFront llega por HTTP al master (IP elástica, grupo de seguridad `danper-web`), donde nginx reparte entre Grafana (`/`) y el portal Flask (`/carga`, `/estado`, `/api/estado`); el portal sube los archivos al bucket S3 (`datasets/`); el servicio `danper-ingesta` del master sincroniza S3 cada minuto y ejecuta el pipeline sobre HDFS y YARN (1 master y 3 workers en la VPC, subredes públicas sin puertos abiertos a internet); el pipeline publica en RDS PostgreSQL (subred privada) y Grafana lee de RDS; las contraseñas salen de Parameter Store; la administración entra por Session Manager. Es el único diagrama que cambia respecto de la arquitectura de la Figura 2.1.
+
+> **[CAPTURA PENDIENTE] Figura 2.5.** Archivo `figura_2_5_cloudfront.png`: la distribución `danper-portal` en la consola de CloudFront (origen, comportamiento con redirección a HTTPS y sin caché), tapando el ID de la cuenta. Pie: *Figura 2.5. Distribución de Amazon CloudFront que publica el tablero y el portal en una URL fija con HTTPS.*
 
 A continuación se identifican, además, los servicios gestionados equivalentes que podrían reemplazar a los componentes propios en una migración futura.
 
@@ -1925,6 +1937,7 @@ Los controles de red, de acceso y de credenciales del despliegue ya están cread
 | Datos en S3 protegidos | El bucket tiene bloqueado todo acceso público y cifra los objetos con SSE-S3 | Configuración del bucket |
 | Cifrado en reposo de la base | El disco de RDS se cifra con la clave `aws/rds` de KMS | Configuración de RDS |
 | Acceso al tablero y a las interfaces web | Grafana escucha solo en `127.0.0.1:3000` del master. Grafana, YARN (8088) y el Spark History Server (18080) se consultan por túneles de Session Manager con el usuario `danper-tunel`, que solo puede abrir túneles hacia el master: no puede abrir una terminal ni acceder a S3, RDS o Parameter Store | Política en `infra/aws/iam/politica_tunel.json`; Figura 3.14 h |
+| Portal público | El docente entra por HTTPS a CloudFront. El grupo de seguridad `danper-web` abre el puerto 80 del master solo a la lista de prefijos administrada de CloudFront, y nginx rechaza con 403 toda petición que no traiga una cabecera secreta que solo CloudFront agrega. Grafana publica el tablero en solo lectura (rol Viewer, sin formulario de inicio de sesión); `/carga` pide usuario y contraseña (guardada en Parameter Store), espera 1 s después de cada intento fallido y valida tipo, tamaño y formato de cada archivo antes de subirlo a S3 | `infra/aws/conf/nginx-danper.conf`, `web/portal.py`; Figura 3.14 i |
 
 > **[FOTO GUARDADA] Figura 3.14 a)** Archivo `figura_3_14_a_danper_cluster.png`. Pie: *a) Grupo de seguridad `danper-cluster`: solo admite tráfico entre los nodos del cluster.*
 >
@@ -1940,7 +1953,9 @@ Los controles de red, de acceso y de credenciales del despliegue ya están cread
 >
 > **[CAPTURA PENDIENTE, opcional] Figura 3.14 h)** Archivo `figura_3_14_h_politica_tunel.png`: JSON de `danper-tunel-politica` en IAM, tapando el ID de la cuenta. Pie: *h) Usuario `danper-tunel`: solo puede abrir un túnel de reenvío de puerto hacia el master; no puede abrir una terminal ni acceder a S3, RDS o Parameter Store.*
 >
-> Título general: **Figura 3.14. Controles de seguridad del despliegue en AWS.** Ninguna regla de entrada permite acceso desde internet (0.0.0.0/0).
+> **[CAPTURA PENDIENTE] Figura 3.14 i)** Archivo `figura_3_14_i_danper_web.png`: reglas de entrada del grupo de seguridad `danper-web`. Pie: *i) Grupo de seguridad `danper-web`: el puerto 80 del master solo admite tráfico desde la lista de prefijos de CloudFront.*
+>
+> Título general: **Figura 3.14. Controles de seguridad del despliegue en AWS.** Ninguna regla de entrada permite acceso desde cualquier dirección de internet (0.0.0.0/0): el único puerto abierto (80) solo admite a CloudFront.
 
 <!-- ACTUALIZADO (26/11/2026): controles verificados en el cluster -->
 
@@ -1948,7 +1963,7 @@ Los controles de red, de acceso y de credenciales del despliegue ya están cread
 
 - **Mínimo privilegio en la base:** el script `infra/aws/preparar_rds.sh` creó en RDS el usuario `etl_escritor`, que solo publica en `gold` y `gold_staging`, y `grafana_lector`, que solo lee `gold` en modo de solo lectura (Figura 3.14 g).
 - **Cifrado en tránsito:** el pipeline se conecta a RDS con SSL obligatorio (`sslmode=require`); el script confirmó la conexión cifrada para los dos usuarios. Grafana se conecta con `grafana_lector` y `sslmode=require`; `infra/aws/iniciar_grafana.sh` comprobó la conexión ("Database Connection OK").
-- **Acceso de administración:** se entró a las 4 máquinas solo por AWS Systems Manager Session Manager, sin claves SSH ni puertos abiertos. El tablero se consulta por un túnel de Session Manager desde el equipo del integrante (`localhost:3001`).
+- **Acceso de administración:** se entró a las 4 máquinas solo por AWS Systems Manager Session Manager, sin claves SSH ni puertos abiertos. El tablero y el portal se publican por CloudFront; YARN y el Spark History Server se siguen consultando solo por un túnel de Session Manager.
 
 > **[FOTO GUARDADA] Figura 3.14 g)** Archivo `figura_3_14_g_permisos_gold.png`. Pie: *g) Permisos en RDS de las tablas de indicadores: `etl_escritor` las publica y `grafana_lector` solo tiene permiso de lectura (`r`).*
 
@@ -2195,7 +2210,25 @@ Cómo se usan: si el sesgo sale negativo, el área de compras debería asegurar 
 
 <!-- ACTUALIZADO (27/11/2026): tablero en AWS y paneles del modelo aplicado -->
 
-En AWS, el tablero corre en Docker en el master, escucha solo en `127.0.0.1:3000` y se consulta por un túnel de Session Manager. Lee RDS con `grafana_lector` y conexión cifrada.
+En AWS, el tablero corre en Docker en el master y escucha solo en `127.0.0.1:3000`; nginx lo publica a través de CloudFront en una URL fija con HTTPS, en solo lectura y sin iniciar sesión. Lee RDS con `grafana_lector` y conexión cifrada.
+
+**Portal de carga y estado.** En la misma URL, una aplicación Flask (`web/portal.py`) ofrece tres páginas:
+
+| Página | Acceso | Qué hace |
+|---|---|---|
+| `/carga` | Usuario y contraseña | Genera y descarga datos sintéticos de ingreso a planta (1, 2, 3, 6 o 12 meses, en un `.zip`) y sube archivos: reportes PDF de MIDAGRI, Excel de ingreso a planta o el `.zip` de sintéticos, hasta 10 a la vez, arrastrándolos a una zona de carga. Valida cada archivo antes de subirlo al bucket S3 |
+| `/estado` | Libre | Muestra la última carga, la fase de la corrida (esperando, procesando, terminado o error), los segundos de cada etapa y el pronóstico que llega al tablero; se actualiza sola cuando algo cambia |
+| `/api/estado` | Libre | Lo mismo en JSON |
+
+Los archivos que se suben juntos se procesan en una sola corrida: el servicio de ingesta espera a que lleguen todos los de la misma carga antes de empezar.
+
+> **[CAPTURA PENDIENTE] Figura 4.10 a)** Archivo `figura_4_10_a_ingresar.png`: página de inicio de sesión del portal. Pie: *a) Inicio de sesión de la carga de datos.*
+>
+> **[CAPTURA PENDIENTE] Figura 4.10 b)** Archivo `figura_4_10_b_carga.png`: página `/carga` con archivos en la lista antes de subirlos. Pie: *b) Carga de datos: descarga de datos sintéticos y zona para arrastrar archivos reales o sintéticos.*
+>
+> **[CAPTURA PENDIENTE] Figura 4.10 c)** Archivo `figura_4_10_c_estado.png`: página `/estado` después de una corrida terminada. Pie: *c) Estado del pipeline: última carga, etapas con sus segundos y pronóstico que llega al tablero.*
+>
+> Título general: **Figura 4.10. Portal público de la plataforma en AWS.**
 
 El tablero incluye además el plan del año por mes con el ingreso real de los meses que ya llegaron, el **pronóstico vigente** de los 3 meses siguientes al último dato, el **último dato de ingreso a planta**, la **fecha hasta la que se entrenó el modelo**, el pronóstico frente al valor real de 2019–2024, el error de cada método por año, el estado del pipeline (última publicación, filas y fecha del último reporte GMML), el abastecimiento y los precios del GMML, las exportaciones de Danper y regionales, la producción y el ingreso a planta y los costos agrícolas por región. Al final, en una fila plegada, están los precios de abarrotes del Mercado de Productores de Santa Anita: forman parte de la dimensión de precios integrada, pero no incluyen alcachofa ni espárrago ni se usan en el modelo, por lo que se muestran solo como contexto.
 
@@ -2221,11 +2254,23 @@ El tablero incluye además el plan del año por mes con el ingreso real de los m
 | Variación | Base × factor (1,1 en el portal) × una variación propia de cada cultivo y mes, entre 0,75 y 1,25, fija para el mismo cultivo y mes, por lo que la generación es reproducible |
 | Formato | El mismo de los Excel oficiales (cuadro 7 de alcachofa y 64 de espárrago), por lo que recorren el mismo pipeline que un archivo real |
 | Identificación | «DEMO» en el nombre del archivo y en su primera fila; se retiran con `infra/aws/retirar_demo.sh` |
-| Lotes | 2, 4 o 6 meses por carga, cada uno a continuación del anterior y sin cruzar de año |
+| Lotes | 1, 2, 3, 6 o 12 meses por descarga, cada uno a continuación del último ya subido y sin pasar de diciembre. El portal los entrega en un `.zip` y se suben a mano con el mismo formulario que los archivos reales |
 
 El umbral con el que se comparan es la banda del plan anual: el plan (promedio de 3 años) ± el WAPE histórico de cada cultivo (41,6 % en alcachofa y 29,7 % en espárrago). Como cada mes simulado queda entre 0,825 y 1,375 veces el plan, en espárrago los meses con variación mayor a 1,18 salen por encima de la banda y el panel del plan los muestra como desviación; en alcachofa, cuya banda es más ancha, quedan dentro.
 
 Los datos sintéticos **no se usan para entrenar** el modelo, que sigue entrenado con datos reales hasta 12/2024, **ni para calcular métricas** (la Tabla 4.3 usa solo los años reales 2019–2024) **ni para extraer conclusiones de negocio**. Entrenar con ellos sería circular, porque se generan con el mismo promedio de 3 años que sirve de línea base. Para la exposición, 2025 se completa con datos DEMO antes de la sesión, de modo que la demostración en vivo genera meses de 2026; el plan 2026 que se ve entonces se apoya en un 2025 simulado y demuestra el funcionamiento del sistema, no un plan real.
+
+**Prueba con datos reales.** El 28/11/2026 se subieron juntos desde el portal tres reportes reales de MIDAGRI: los del Gran Mercado Mayorista de Lima del 24 y el 25/09/2026 y el del Mercado de Productores de Santa Anita del 05/01/2026. El servicio los detectó 44 s después de la carga y el pipeline los procesó en una sola corrida de 332,2 s (Bronze 35,0 s; Silver abastecimiento 44,8 s; Silver Mercado de Productores 37,7 s; Gold 89,0 s; modelo 45,5 s; PostgreSQL 57,1 s). En el tablero, los registros de abastecimiento pasaron de 72 a 76, el último reporte del GMML pasó al 25/09/2026 y la tabla del Mercado de Productores mostró los precios del 05/01/2026. El pronóstico no cambió, como corresponde, porque estos archivos no son de ingreso a planta.
+
+> **[FOTO GUARDADA] Figura 4.11 a)** Archivo `despues_real_estado.png`. Pie: *a) Corrida con los 3 reportes reales subidos juntos desde el portal: 332,2 s en total.*
+>
+> **[FOTO GUARDADA] Figura 4.11 b)** Archivo `despues_real_resumen.png`. Pie: *b) Tablero después de la carga: 76 registros de abastecimiento y último reporte del GMML del 25/09/2026.*
+>
+> **[FOTO GUARDADA] Figura 4.11 c)** Archivo `despues_real_gmml.png`. Pie: *c) Reportes del 24 y el 25/09/2026 incorporados al tablero.*
+>
+> **[FOTO GUARDADA] Figura 4.11 d)** Archivo `despues_real_productores.png`. Pie: *d) Precios del reporte del 05/01/2026 del Mercado de Productores de Santa Anita.*
+>
+> Título general: **Figura 4.11. Carga de tres reportes reales de MIDAGRI desde el portal.**
 
 > **[PENDIENTE OE3]** Agregar aquí la comparación de tiempos de la consulta de línea base (manual frente a plataforma) cuando el equipo la mida.
 
@@ -2441,6 +2486,22 @@ haring&ouid=107862472151977588900&rtpof=true&sd=true
 Repositorio donde se encuentran nuestros avances del código.
 
 Enlace de acceso del repositorio: https://github.com/vfabrizio95-oss/G07-BigData-AnaliticaAgrocomercial-Danper (rama principal `main`). <!-- ACTUALIZADO -->
+
+# Anexo E. Acceso a la plataforma en vivo
+
+<!-- ACTUALIZADO (28/11/2026). La URL y la contraseña se escriben SOLO en el documento Word que se entrega; no se suben al repositorio, que es público. -->
+
+La prueba paso a paso está al inicio del README del repositorio. Estos son los datos de acceso que el README no publica:
+
+| Qué | Dato |
+|---|---|
+| URL de la plataforma | `[COMPLETAR EN WORD: URL de CloudFront]` |
+| Tablero | La URL, sin iniciar sesión |
+| Carga de datos | La URL seguida de `/carga`; usuario `admin` |
+| Contraseña de la carga | `[COMPLETAR EN WORD]` |
+| Estado del pipeline | La URL seguida de `/estado` (en JSON: `/api/estado`) |
+
+La plataforma está encendida desde el día anterior a la sustentación hasta el final de la evaluación; fuera de ese periodo las instancias se apagan para no generar costos y la URL no responde.
 
 ## Referencias sugeridas
 
