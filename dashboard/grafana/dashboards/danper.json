@@ -56,6 +56,87 @@
         }
       },
       {
+        "name": "mes",
+        "label": "Mes (KPI 1 y 2)",
+        "type": "custom",
+        "query": "Año : 0, Ene : 1, Feb : 2, Mar : 3, Abr : 4, May : 5, Jun : 6, Jul : 7, Ago : 8, Sep : 9, Oct : 10, Nov : 11, Dic : 12",
+        "options": [
+          {
+            "text": "Año",
+            "value": "0",
+            "selected": true
+          },
+          {
+            "text": "Ene",
+            "value": "1",
+            "selected": false
+          },
+          {
+            "text": "Feb",
+            "value": "2",
+            "selected": false
+          },
+          {
+            "text": "Mar",
+            "value": "3",
+            "selected": false
+          },
+          {
+            "text": "Abr",
+            "value": "4",
+            "selected": false
+          },
+          {
+            "text": "May",
+            "value": "5",
+            "selected": false
+          },
+          {
+            "text": "Jun",
+            "value": "6",
+            "selected": false
+          },
+          {
+            "text": "Jul",
+            "value": "7",
+            "selected": false
+          },
+          {
+            "text": "Ago",
+            "value": "8",
+            "selected": false
+          },
+          {
+            "text": "Sep",
+            "value": "9",
+            "selected": false
+          },
+          {
+            "text": "Oct",
+            "value": "10",
+            "selected": false
+          },
+          {
+            "text": "Nov",
+            "value": "11",
+            "selected": false
+          },
+          {
+            "text": "Dic",
+            "value": "12",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "Año",
+          "value": "0",
+          "selected": true
+        },
+        "multi": false,
+        "includeAll": false,
+        "description": "Elige un mes para ver el plan y el error de pronóstico de ese mes. «Año» = año completo."
+      },
+      {
         "name": "region",
         "label": "Región (costos)",
         "type": "query",
@@ -108,8 +189,8 @@
     {
       "id": 25,
       "type": "stat",
-      "title": "1 · Plan ${anio_plan} (t)",
-      "description": "Plan de ingreso del año en curso (t). Volumen a asegurar en el año siguiente al último año completo: promedio del mismo mes en los 3 últimos años válidos (método recomendado). Frecuencia anual. Responsable: Planeamiento / Extensión agrícola. Fuente: scripts/modelo_abastecimiento.py (Gold ml_*), ingreso a planta agroindustrial de La Libertad (GRALL-OIA).",
+      "title": "1 · Plan ${anio_plan} · ${mes:text} (t)",
+      "description": "Plan de ingreso del año en curso (t). Volumen a asegurar en el año siguiente al último año completo: promedio del mismo mes en los 3 últimos años válidos (método recomendado). Con el selector «Mes» muestra el volumen a asegurar en ese mes. Frecuencia anual. Responsable: Planeamiento / Extensión agrícola. Fuente: scripts/modelo_abastecimiento.py (Gold ml_*), ingreso a planta agroindustrial de La Libertad (GRALL-OIA).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "danper-gold"
@@ -130,7 +211,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT sum(plan_t) FILTER (WHERE cultivo = 'ALCACHOFA') AS \"Alcachofa\", sum(plan_t) FILTER (WHERE cultivo = 'ESPARRAGO') AS \"Espárrago\" FROM gold.ml_plan_ingreso"
+          "rawSql": "SELECT sum(plan_t) FILTER (WHERE cultivo = 'ALCACHOFA') AS \"Alcachofa\", sum(plan_t) FILTER (WHERE cultivo = 'ESPARRAGO') AS \"Espárrago\" FROM gold.ml_plan_ingreso WHERE ${mes} = 0 OR mes = ${mes}"
         }
       ],
       "fieldConfig": {
@@ -162,8 +243,8 @@
     {
       "id": 26,
       "type": "stat",
-      "title": "2 · Error WAPE",
-      "description": "Error de pronóstico (WAPE). Suma de errores absolutos / suma real del método recomendado, validación 2019-2024 con 3 meses de anticipación. Ningún modelo MLlib lo mejoró. Frecuencia anual. Responsable: Planeamiento. Fuente: scripts/modelo_abastecimiento.py (Gold ml_*), ingreso a planta agroindustrial de La Libertad (GRALL-OIA).",
+      "title": "2 · Error WAPE · ${mes:text}",
+      "description": "Error de pronóstico (WAPE). Suma de errores absolutos / suma real del método recomendado, validación 2019-2024 con 3 meses de anticipación. Ningún modelo MLlib lo mejoró. Con el selector «Mes» muestra el error histórico de ese mes (2019-2024): sirve para saber cuánto margen pedir ese mes. Frecuencia anual. Responsable: Planeamiento. Fuente: scripts/modelo_abastecimiento.py (Gold ml_*), ingreso a planta agroindustrial de La Libertad (GRALL-OIA).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "danper-gold"
@@ -184,7 +265,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT max(wape) FILTER (WHERE cultivo = 'ALCACHOFA') AS \"Alcachofa\", max(wape) FILTER (WHERE cultivo = 'ESPARRAGO') AS \"Espárrago\" FROM gold.ml_metricas_modelo WHERE metodo = 'prom_3a' AND anio_prueba = 'TODOS'"
+          "rawSql": "SELECT CASE WHEN ${mes} = 0 THEN (SELECT max(wape) FROM gold.ml_metricas_modelo WHERE metodo = 'prom_3a' AND anio_prueba = 'TODOS' AND cultivo = 'ALCACHOFA') ELSE (SELECT sum(abs(pred_prom_3a - real_t)) / nullif(sum(real_t), 0) FROM gold.ml_prediccion_ingreso WHERE cultivo = 'ALCACHOFA' AND mes = ${mes} AND pred_prom_3a IS NOT NULL) END AS \"Alcachofa\", CASE WHEN ${mes} = 0 THEN (SELECT max(wape) FROM gold.ml_metricas_modelo WHERE metodo = 'prom_3a' AND anio_prueba = 'TODOS' AND cultivo = 'ESPARRAGO') ELSE (SELECT sum(abs(pred_prom_3a - real_t)) / nullif(sum(real_t), 0) FROM gold.ml_prediccion_ingreso WHERE cultivo = 'ESPARRAGO' AND mes = ${mes} AND pred_prom_3a IS NOT NULL) END AS \"Espárrago\""
         }
       ],
       "fieldConfig": {
@@ -644,7 +725,7 @@
       "gridPos": {
         "x": 0,
         "y": 15,
-        "w": 16,
+        "w": 10,
         "h": 9
       },
       "targets": [
@@ -744,6 +825,77 @@
         }
       },
       "timeFrom": "3y"
+    },
+    {
+      "id": 37,
+      "type": "stat",
+      "title": "Oferta en campo frente al año anterior",
+      "description": "Señal de abastecimiento. Variación de la producción en campo del último año con datos frente a los mismos meses del año anterior (solo meses presentes en ambos años). Fórmula: suma de producción del año / suma de los mismos meses del año anterior − 1. Lectura para compras: por debajo de −5 % la oferta en campo cae y conviene asegurar volumen antes y cerca del límite superior de la banda del plan; por encima de +5 % hay más oferta y el plan base alcanza. Se actualiza con cada campaña que publica la Gerencia Regional de Agricultura. Responsable: jefatura de compras. Es una señal de contexto: no entra al modelo ni está validada como predictor del ingreso a planta. Fuente: Excel provinciales de producción agrícola (Gold produccion_mensual).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "danper-gold"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 15,
+        "w": 6,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH e AS (SELECT cultivo, anio, mes_numero, sum(produccion_t) AS t FROM gold.produccion_mensual WHERE cultivo IN ('ESPARRAGO', 'ALCACHOFA') AND produccion_t > 0 GROUP BY 1, 2, 3), u AS (SELECT cultivo, max(anio) AS anio FROM e GROUP BY 1), c AS (SELECT x.cultivo, x.anio, x.t AS act, y.t AS ant FROM e x JOIN u USING (cultivo, anio) JOIN e y ON y.cultivo = x.cultivo AND y.anio = x.anio - 1 AND y.mes_numero = x.mes_numero) SELECT replace(initcap(cultivo), 'Esparrago', 'Espárrago') || ' ' || min(anio) || ' vs ' || (min(anio) - 1) || ' (' || count(*) || ' meses)' AS nombre, sum(act) / sum(ant) - 1 AS valor FROM c GROUP BY cultivo ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "Sin año anterior comparable",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": -0.05
+              },
+              {
+                "color": "green",
+                "value": 0.05
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^valor$/",
+          "values": true
+        }
+      }
     },
     {
       "id": 34,
@@ -851,7 +1003,7 @@
     {
       "id": 32,
       "type": "barchart",
-      "title": "Error de pronóstico (WAPE) por año de prueba y método – ambos cultivos",
+      "title": "Error WAPE por año de prueba y método (apoya KPI 2)",
       "description": "Validación hacia adelante: cada año se pronostica entrenando solo con los años anteriores. Más bajo es mejor. Fuente: scripts/modelo_abastecimiento.py (Gold ml_*), ingreso a planta agroindustrial de La Libertad (GRALL-OIA).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -860,7 +1012,7 @@
       "gridPos": {
         "x": 0,
         "y": 24,
-        "w": 24,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -905,135 +1057,19 @@
       }
     },
     {
-      "id": 1,
-      "type": "row",
-      "title": "Estado del pipeline (se actualiza cada vez que run_pipeline.py publica Gold)",
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 32
-      },
-      "panels": []
-    },
-    {
-      "id": 2,
-      "type": "stat",
-      "title": "Última publicación en PostgreSQL",
-      "description": "Tiempo desde la última vez que scripts/publicar_postgres.py cargó Gold.",
+      "id": 38,
+      "type": "barchart",
+      "title": "Sesgo del plan por año de prueba (apoya KPI 3)",
+      "description": "Sesgo anual del método recomendado (promedio 3 años): (pronóstico − real) / real. Las líneas punteadas marcan la meta de −5 % a +5 %. Barras bajo cero = el plan quedó corto y hubo que comprar de urgencia. Responsable: Planeamiento / Compras. Fuente: Gold ml_metricas_modelo.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "danper-gold"
       },
       "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 0,
-        "y": 33
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT extract(epoch FROM max(publicado_en)::timestamptz) * 1000 AS valor FROM gold.control_publicacion"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "dateTimeFromNow",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "green"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "/^valor$/",
-          "values": false
-        }
-      }
-    },
-    {
-      "id": 3,
-      "type": "stat",
-      "title": "Fecha y hora de publicación",
-      "description": "",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 6,
-        "y": 33
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT to_char(max(publicado_en), 'DD/MM/YYYY HH24:MI:SS') AS valor FROM gold.control_publicacion"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "green"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "/^valor$/",
-          "values": false
-        }
-      }
-    },
-    {
-      "id": 4,
-      "type": "stat",
-      "title": "Registros de abastecimiento GMML",
-      "description": "Filas de gold.abastecimiento_mayorista. Sube al cargar un PDF GMML nuevo.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
         "x": 12,
-        "y": 33
+        "y": 24,
+        "w": 12,
+        "h": 8
       },
       "targets": [
         {
@@ -1045,407 +1081,39 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) AS valor FROM gold.abastecimiento_mayorista"
+          "rawSql": "SELECT 'Año ' || anio_prueba AS \"Año\", max(error_anual) FILTER (WHERE cultivo = 'ALCACHOFA') AS \"Alcachofa\", max(error_anual) FILTER (WHERE cultivo = 'ESPARRAGO') AS \"Espárrago\" FROM gold.ml_metricas_modelo WHERE metodo = 'prom_3a' AND anio_prueba <> 'TODOS' AND cultivo IN ('ALCACHOFA', 'ESPARRAGO') GROUP BY anio_prueba ORDER BY anio_prueba"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "percentunit",
           "decimals": 0,
           "color": {
-            "mode": "fixed",
-            "fixedColor": "purple"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "/^valor$/",
-          "values": false
-        }
-      }
-    },
-    {
-      "id": 5,
-      "type": "stat",
-      "title": "Último reporte GMML",
-      "description": "Fecha del reporte GMML más reciente incorporado al pipeline.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
-        "y": 33
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
+            "mode": "palette-classic"
           },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT to_char(max(fecha_reporte), 'DD/MM/YYYY') AS valor FROM gold.abastecimiento_mayorista"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "purple"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "/^valor$/",
-          "values": false
-        }
-      }
-    },
-    {
-      "id": 6,
-      "type": "table",
-      "title": "Historial de publicaciones: abastecimiento_mayorista",
-      "description": "Cada publicación registra cuántas filas tenía la tabla.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 37
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": -0.05
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
           },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT to_char(publicado_en, 'DD/MM/YYYY HH24:MI:SS') AS \"Publicado\", filas AS \"Filas\" FROM gold.control_publicacion WHERE tabla = 'abastecimiento_mayorista' ORDER BY publicado_en DESC LIMIT 10"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "footer": {
-          "show": false,
-          "reducer": [
-            "sum"
-          ],
-          "fields": ""
-        }
-      }
-    },
-    {
-      "id": 7,
-      "type": "table",
-      "title": "Tablas de la última publicación",
-      "description": "Las 26 tablas Gold publicadas en la última ejecución.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 16,
-        "x": 8,
-        "y": 37
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT tabla AS \"Tabla\", filas AS \"Filas\" FROM gold.control_publicacion WHERE publicado_en = (SELECT max(publicado_en) FROM gold.control_publicacion) ORDER BY tabla"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "footer": {
-          "show": false,
-          "reducer": [
-            "sum"
-          ],
-          "fields": ""
-        }
-      }
-    },
-    {
-      "id": 8,
-      "type": "row",
-      "title": "Abastecimiento mayorista – Gran Mercado Mayorista de Lima (GMML)",
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 45
-      },
-      "panels": []
-    },
-    {
-      "id": 9,
-      "type": "timeseries",
-      "title": "Ingreso diario al GMML (t)",
-      "description": "Toneladas ingresadas el día del reporte. Algunos reportes no informan ingreso.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 46
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT fecha_reporte::timestamp AS time, producto AS metric, ingreso_hoy_t AS value FROM gold.abastecimiento_mayorista WHERE $__timeFilter(fecha_reporte) AND ingreso_hoy_t IS NOT NULL ORDER BY 1"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "masst",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "always",
-            "pointSize": 5,
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "timeFrom": "6M"
-    },
-    {
-      "id": 10,
-      "type": "timeseries",
-      "title": "Precio del día en el GMML (S/)",
-      "description": "",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 46
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT fecha_reporte::timestamp AS time, producto || ' (S/ por ' || lower(unidad_medida) || ')' AS metric, precio_hoy_soles AS value FROM gold.abastecimiento_mayorista WHERE $__timeFilter(fecha_reporte) AND precio_hoy_soles IS NOT NULL ORDER BY 1"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "prefix:S/ ",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "always",
-            "pointSize": 5,
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "timeFrom": "6M"
-    },
-    {
-      "id": 11,
-      "type": "table",
-      "title": "Últimos reportes GMML incorporados",
-      "description": "El reporte más reciente aparece primero.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 55
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT to_char(fecha_reporte, 'DD/MM/YYYY') AS \"Fecha\", producto AS \"Producto\", unidad_medida AS \"Unidad\", ingreso_hoy_t AS \"Ingreso (t)\", precio_hoy_soles AS \"Precio hoy (S/)\", precio_7dias_soles AS \"Precio hace 7 días (S/)\" FROM gold.abastecimiento_mayorista ORDER BY fecha_reporte DESC, producto LIMIT 10"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "footer": {
-          "show": false,
-          "reducer": [
-            "sum"
-          ],
-          "fields": ""
-        }
-      }
-    },
-    {
-      "id": 12,
-      "type": "row",
-      "title": "Exportaciones",
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 62
-      },
-      "panels": []
-    },
-    {
-      "id": 13,
-      "type": "barchart",
-      "title": "Exportaciones de Danper por año (FOB, USD)",
-      "description": "El último año es parcial (meses disponibles en la fuente).",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 9,
-        "w": 8,
-        "x": 0,
-        "y": 63
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT 'Año ' || anio AS \"Año\", sum(valor_fob_reportado_usd) AS \"FOB USD\" FROM gold.kpi_exportaciones_danper_anual GROUP BY anio ORDER BY anio"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
           "custom": {
             "fillOpacity": 80,
-            "lineWidth": 1
+            "lineWidth": 1,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
           }
         },
         "overrides": []
@@ -1463,146 +1131,25 @@
           "showLegend": true
         },
         "tooltip": {
-          "mode": "single"
-        }
-      }
-    },
-    {
-      "id": 14,
-      "type": "barchart",
-      "title": "Principales destinos de Danper (FOB, USD)",
-      "description": "",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 9,
-        "w": 8,
-        "x": 8,
-        "y": 63
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT pais AS \"País\", sum(valor_fob_usd) AS \"FOB USD\" FROM gold.exportaciones_danper GROUP BY pais ORDER BY 2 DESC LIMIT 10"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "custom": {
-            "fillOpacity": 80,
-            "lineWidth": 1
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "showValue": "auto",
-        "xTickLabelRotation": 0,
-        "barWidth": 0.8,
-        "groupWidth": 0.7,
-        "stacking": "none",
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "single"
-        }
-      }
-    },
-    {
-      "id": 15,
-      "type": "timeseries",
-      "title": "Exportaciones regionales por cultivo (t)",
-      "description": "",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 9,
-        "w": 8,
-        "x": 16,
-        "y": 63
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT periodo::timestamp AS time, cultivo AS metric, volumen_exportado_t AS value FROM gold.exportaciones_regionales WHERE $__timeFilter(periodo) AND cultivo IN ($cultivo) ORDER BY 1"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "masst",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "pointSize": 5,
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "none"
         }
       }
-    },
-    {
-      "id": 16,
-      "type": "row",
-      "title": "Producción agrícola e ingreso a planta agroindustrial",
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 72
-      },
-      "panels": []
     },
     {
       "id": 17,
       "type": "timeseries",
       "title": "Producción mensual por cultivo (t)",
-      "description": "",
+      "description": "Producción en campo de La Libertad por mes (GRLL, Excel provinciales). Aquí se ve llegar la campaña 2025–2026 en la demostración. Apoya el panel «Oferta en campo frente al año anterior».",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "danper-gold"
       },
       "gridPos": {
-        "h": 9,
-        "w": 12,
         "x": 0,
-        "y": 73
+        "y": 32,
+        "w": 24,
+        "h": 8
       },
       "targets": [
         {
@@ -1645,235 +1192,925 @@
       "timeFrom": "3y"
     },
     {
-      "id": 18,
-      "type": "timeseries",
-      "title": "Ingreso a planta agroindustrial por cultivo (t)",
-      "description": "Materia prima que ingresa a planta para procesar (agroindustria).",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
+      "id": 1,
+      "type": "row",
+      "title": "Detalle técnico: estado del pipeline (se actualiza cada vez que run_pipeline.py publica Gold)",
+      "collapsed": true,
       "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 73
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "danper-gold"
-          },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT periodo::timestamp AS time, cultivo AS metric, sum(cantidad_t) AS value FROM gold.agroindustria_mensual WHERE proceso = 'INGRESO' AND $__timeFilter(periodo) AND cultivo IN ($cultivo) GROUP BY 1, 2 ORDER BY 1"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "masst",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "pointSize": 5,
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 19,
-      "type": "barchart",
-      "title": "Producción por provincia (t)",
-      "description": "",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 9,
-        "w": 12,
         "x": 0,
-        "y": 82
+        "y": 40,
+        "w": 24,
+        "h": 1
       },
-      "targets": [
+      "panels": [
         {
-          "refId": "A",
+          "id": 2,
+          "type": "stat",
+          "title": "Última publicación en PostgreSQL",
+          "description": "Tiempo desde la última vez que scripts/publicar_postgres.py cargó Gold.",
           "datasource": {
             "type": "grafana-postgresql-datasource",
             "uid": "danper-gold"
           },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT provincia AS \"Provincia\", sum(produccion_t) AS \"Producción (t)\" FROM gold.produccion_mensual WHERE cultivo IN ($cultivo) GROUP BY provincia ORDER BY 2 DESC"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "masst",
-          "custom": {
-            "fillOpacity": 80,
-            "lineWidth": 1
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 0,
+            "y": 41
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT extract(epoch FROM max(publicado_en)::timestamptz) * 1000 AS valor FROM gold.control_publicacion"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "dateTimeFromNow",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "green"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "/^valor$/",
+              "values": false
+            }
           }
         },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "showValue": "auto",
-        "xTickLabelRotation": 0,
-        "barWidth": 0.8,
-        "groupWidth": 0.7,
-        "stacking": "none",
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "Fecha y hora de publicación",
+          "description": "",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 6,
+            "y": 41
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT to_char(max(publicado_en), 'DD/MM/YYYY HH24:MI:SS') AS valor FROM gold.control_publicacion"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "green"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "/^valor$/",
+              "values": false
+            }
+          }
         },
-        "tooltip": {
-          "mode": "single"
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "Registros de abastecimiento GMML",
+          "description": "Filas de gold.abastecimiento_mayorista. Sube al cargar un PDF GMML nuevo.",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 12,
+            "y": 41
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT count(*) AS valor FROM gold.abastecimiento_mayorista"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "purple"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "/^valor$/",
+              "values": false
+            }
+          }
+        },
+        {
+          "id": 5,
+          "type": "stat",
+          "title": "Último reporte GMML",
+          "description": "Fecha del reporte GMML más reciente incorporado al pipeline.",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 18,
+            "y": 41
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT to_char(max(fecha_reporte), 'DD/MM/YYYY') AS valor FROM gold.abastecimiento_mayorista"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "purple"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "/^valor$/",
+              "values": false
+            }
+          }
+        },
+        {
+          "id": 6,
+          "type": "table",
+          "title": "Historial de publicaciones: abastecimiento_mayorista",
+          "description": "Cada publicación registra cuántas filas tenía la tabla.",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 45
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT to_char(publicado_en, 'DD/MM/YYYY HH24:MI:SS') AS \"Publicado\", filas AS \"Filas\" FROM gold.control_publicacion WHERE tabla = 'abastecimiento_mayorista' ORDER BY publicado_en DESC LIMIT 10"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false,
+              "reducer": [
+                "sum"
+              ],
+              "fields": ""
+            }
+          }
+        },
+        {
+          "id": 7,
+          "type": "table",
+          "title": "Tablas de la última publicación",
+          "description": "Las 26 tablas Gold publicadas en la última ejecución.",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 16,
+            "x": 8,
+            "y": 45
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT tabla AS \"Tabla\", filas AS \"Filas\" FROM gold.control_publicacion WHERE publicado_en = (SELECT max(publicado_en) FROM gold.control_publicacion) ORDER BY tabla"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false,
+              "reducer": [
+                "sum"
+              ],
+              "fields": ""
+            }
+          }
         }
-      }
+      ]
     },
     {
-      "id": 20,
-      "type": "barchart",
-      "title": "Precio promedio en chacra por cultivo (S/ por kg)",
-      "description": "Precio pagado al productor (promedio de los meses con dato).",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
+      "id": 8,
+      "type": "row",
+      "title": "Abastecimiento mayorista – Gran Mercado Mayorista de Lima (GMML)",
+      "collapsed": true,
       "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 82
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 1
       },
-      "targets": [
+      "panels": [
         {
-          "refId": "A",
+          "id": 9,
+          "type": "timeseries",
+          "title": "Ingreso diario al GMML (t)",
+          "description": "Toneladas ingresadas el día del reporte. Algunos reportes no informan ingreso.",
           "datasource": {
             "type": "grafana-postgresql-datasource",
             "uid": "danper-gold"
           },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT cultivo AS \"Cultivo\", round(avg(precio_chacra_s_kg)::numeric, 2) AS \"S/ por kg\" FROM gold.produccion_mensual WHERE precio_chacra_s_kg > 0 AND cultivo IN ($cultivo) GROUP BY cultivo ORDER BY 2 DESC"
+          "gridPos": {
+            "h": 9,
+            "w": 12,
+            "x": 0,
+            "y": 42
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "time_series",
+              "rawQuery": true,
+              "rawSql": "SELECT fecha_reporte::timestamp AS time, producto AS metric, ingreso_hoy_t AS value FROM gold.abastecimiento_mayorista WHERE $__timeFilter(fecha_reporte) AND ingreso_hoy_t IS NOT NULL ORDER BY 1"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "masst",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "always",
+                "pointSize": 5,
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "timeFrom": "6M"
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "Precio del día en el GMML (S/)",
+          "description": "",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 12,
+            "x": 12,
+            "y": 42
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "time_series",
+              "rawQuery": true,
+              "rawSql": "SELECT fecha_reporte::timestamp AS time, producto || ' (S/ por ' || lower(unidad_medida) || ')' AS metric, precio_hoy_soles AS value FROM gold.abastecimiento_mayorista WHERE $__timeFilter(fecha_reporte) AND precio_hoy_soles IS NOT NULL ORDER BY 1"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "prefix:S/ ",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "always",
+                "pointSize": 5,
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "timeFrom": "6M"
+        },
+        {
+          "id": 11,
+          "type": "table",
+          "title": "Últimos reportes GMML incorporados",
+          "description": "El reporte más reciente aparece primero.",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 24,
+            "x": 0,
+            "y": 51
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT to_char(fecha_reporte, 'DD/MM/YYYY') AS \"Fecha\", producto AS \"Producto\", unidad_medida AS \"Unidad\", ingreso_hoy_t AS \"Ingreso (t)\", precio_hoy_soles AS \"Precio hoy (S/)\", precio_7dias_soles AS \"Precio hace 7 días (S/)\" FROM gold.abastecimiento_mayorista ORDER BY fecha_reporte DESC, producto LIMIT 10"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false,
+              "reducer": [
+                "sum"
+              ],
+              "fields": ""
+            }
+          }
         }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "prefix:S/ ",
-          "custom": {
-            "fillOpacity": 80,
-            "lineWidth": 1
+      ]
+    },
+    {
+      "id": 12,
+      "type": "row",
+      "title": "Exportaciones",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 13,
+          "type": "barchart",
+          "title": "Exportaciones de Danper por año (FOB, USD)",
+          "description": "El último año es parcial (meses disponibles en la fuente).",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 8,
+            "x": 0,
+            "y": 43
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT 'Año ' || anio AS \"Año\", sum(valor_fob_reportado_usd) AS \"FOB USD\" FROM gold.kpi_exportaciones_danper_anual GROUP BY anio ORDER BY anio"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyUSD",
+              "custom": {
+                "fillOpacity": 80,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "vertical",
+            "showValue": "auto",
+            "xTickLabelRotation": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "stacking": "none",
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "single"
+            }
           }
         },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "vertical",
-        "showValue": "auto",
-        "xTickLabelRotation": 0,
-        "barWidth": 0.8,
-        "groupWidth": 0.7,
-        "stacking": "none",
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        {
+          "id": 14,
+          "type": "barchart",
+          "title": "Principales destinos de Danper (FOB, USD)",
+          "description": "",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 8,
+            "x": 8,
+            "y": 43
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT pais AS \"País\", sum(valor_fob_usd) AS \"FOB USD\" FROM gold.exportaciones_danper GROUP BY pais ORDER BY 2 DESC LIMIT 10"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyUSD",
+              "custom": {
+                "fillOpacity": 80,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "showValue": "auto",
+            "xTickLabelRotation": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "stacking": "none",
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "single"
+            }
+          }
         },
-        "tooltip": {
-          "mode": "single"
+        {
+          "id": 15,
+          "type": "timeseries",
+          "title": "Exportaciones regionales por cultivo (t)",
+          "description": "",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 8,
+            "x": 16,
+            "y": 43
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "time_series",
+              "rawQuery": true,
+              "rawSql": "SELECT periodo::timestamp AS time, cultivo AS metric, volumen_exportado_t AS value FROM gold.exportaciones_regionales WHERE $__timeFilter(periodo) AND cultivo IN ($cultivo) ORDER BY 1"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "masst",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never",
+                "pointSize": 5,
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
         }
-      }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "row",
+      "title": "Otros datos de producción e ingreso a planta",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 18,
+          "type": "timeseries",
+          "title": "Ingreso a planta agroindustrial por cultivo (t)",
+          "description": "Materia prima que ingresa a planta para procesar (agroindustria).",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 12,
+            "x": 12,
+            "y": 44
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "time_series",
+              "rawQuery": true,
+              "rawSql": "SELECT periodo::timestamp AS time, cultivo AS metric, sum(cantidad_t) AS value FROM gold.agroindustria_mensual WHERE proceso = 'INGRESO' AND $__timeFilter(periodo) AND cultivo IN ($cultivo) GROUP BY 1, 2 ORDER BY 1"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "masst",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never",
+                "pointSize": 5,
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 19,
+          "type": "barchart",
+          "title": "Producción por provincia (t)",
+          "description": "",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 12,
+            "x": 0,
+            "y": 53
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT provincia AS \"Provincia\", sum(produccion_t) AS \"Producción (t)\" FROM gold.produccion_mensual WHERE cultivo IN ($cultivo) GROUP BY provincia ORDER BY 2 DESC"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "masst",
+              "custom": {
+                "fillOpacity": 80,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "showValue": "auto",
+            "xTickLabelRotation": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "stacking": "none",
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "single"
+            }
+          }
+        },
+        {
+          "id": 20,
+          "type": "barchart",
+          "title": "Precio promedio en chacra por cultivo (S/ por kg)",
+          "description": "Precio pagado al productor (promedio de los meses con dato).",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "danper-gold"
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 12,
+            "x": 12,
+            "y": 53
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT cultivo AS \"Cultivo\", round(avg(precio_chacra_s_kg)::numeric, 2) AS \"S/ por kg\" FROM gold.produccion_mensual WHERE precio_chacra_s_kg > 0 AND cultivo IN ($cultivo) GROUP BY cultivo ORDER BY 2 DESC"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "prefix:S/ ",
+              "custom": {
+                "fillOpacity": 80,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "vertical",
+            "showValue": "auto",
+            "xTickLabelRotation": 0,
+            "barWidth": 0.8,
+            "groupWidth": 0.7,
+            "stacking": "none",
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "single"
+            }
+          }
+        }
+      ]
     },
     {
       "id": 21,
       "type": "row",
       "title": "Costos agrícolas",
-      "collapsed": false,
+      "collapsed": true,
       "gridPos": {
-        "h": 1,
-        "w": 24,
         "x": 0,
-        "y": 91
-      },
-      "panels": []
-    },
-    {
-      "id": 22,
-      "type": "timeseries",
-      "title": "Costos agrícolas en $region",
-      "description": "Jornal, alquiler de tractor y yunta. La fuente no confirma la unidad monetaria.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "danper-gold"
-      },
-      "gridPos": {
-        "h": 9,
+        "y": 44,
         "w": 24,
-        "x": 0,
-        "y": 92
+        "h": 1
       },
-      "targets": [
+      "panels": [
         {
-          "refId": "A",
+          "id": 22,
+          "type": "timeseries",
+          "title": "Costos agrícolas en $region",
+          "description": "Jornal, alquiler de tractor y yunta. La fuente no confirma la unidad monetaria.",
           "datasource": {
             "type": "grafana-postgresql-datasource",
             "uid": "danper-gold"
           },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT periodo::timestamp AS time, tipo_costo AS metric, avg(valor_costo) AS value FROM gold.costos_mensuales WHERE region = '$region' AND $__timeFilter(periodo) GROUP BY 1, 2 ORDER BY 1"
+          "gridPos": {
+            "h": 9,
+            "w": 24,
+            "x": 0,
+            "y": 45
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "danper-gold"
+              },
+              "editorMode": "code",
+              "format": "time_series",
+              "rawQuery": true,
+              "rawSql": "SELECT periodo::timestamp AS time, tipo_costo AS metric, avg(valor_costo) AS value FROM gold.costos_mensuales WHERE region = '$region' AND $__timeFilter(periodo) GROUP BY 1, 2 ORDER BY 1"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never",
+                "pointSize": 5,
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "timeFrom": "9y"
         }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "pointSize": 5,
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "timeFrom": "9y"
+      ]
     },
     {
       "id": 36,
@@ -1884,7 +2121,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 101
+        "y": 45
       },
       "panels": [
         {
@@ -1900,7 +2137,7 @@
             "h": 9,
             "w": 24,
             "x": 0,
-            "y": 102
+            "y": 46
           },
           "targets": [
             {
