@@ -11,15 +11,25 @@ La plataforma está desplegada en AWS (cluster de 1 master y 3 workers en Amazon
 | Estado del pipeline | `<URL>/estado` | Libre; se actualiza sola cada 10 s |
 | Estado en JSON | `<URL>/api/estado` | Libre |
 
-**Prueba de punta a punta (unos 6 minutos):**
+**Primera parte: datos reales (unos 8 minutos).**
 
-1. En `<URL>/estado`, anotar el **último dato de ingreso a planta**, los meses del **pronóstico que llega al tablero** y el mes **«entrenado con datos hasta»** del modelo.
-2. En `<URL>/carga`, ingresar con `admin` y la contraseña. En **«1 · Generar datos sintéticos»**, elegir los meses (por ejemplo, 6) y pulsar **«Descargar .zip»**: se descargan dos Excel (alcachofa y espárrago) con meses **sintéticos** de ingreso a planta, calculados a partir de los datos reales y marcados `DEMO`.
-3. En **«2 · Subir archivos»**, arrastrar el `.zip` (o los dos Excel) a la zona de carga y pulsar **«Subir»**.
-4. En `<URL>/estado`, la fase pasa de «Esperando el archivo» (la sincronización con S3 tarda hasta 2 minutos) a «Procesando», con cada etapa (Bronze → Silver → Gold → Modelo → PostgreSQL) y sus segundos, y a «Terminado» unos 4 minutos después.
-5. Comprobar el resultado: el último dato y el pronóstico avanzaron los meses cargados, y el mes de entrenamiento del modelo **no cambió** (el modelo ya entrenado se aplica con `transform()`, no se reentrena). En el tablero, sin recargar la página, cambian «Último dato de ingreso a planta», el panel «Pronóstico vigente» y el ingreso real frente al plan anual.
+1. Descargar de la Gerencia Regional de Agricultura de La Libertad los 12 Excel provinciales de la campaña agrícola más reciente, **2025–2026** ([agrolalibertad.gob.pe › Estadísticas agropecuarias › Agrícola › 2025-2026](https://agrolalibertad.gob.pe/estadisticas-agropecuarias-agricola-2025-2026/)), sin cambiarles el nombre (`PROVINCIA VIRU_2025-2026.xlsx`, etc.). El archivo consolidado `La Libertad_2025-2026.xlsx` no se usa.
+2. En el tablero (`<URL>/`), fila de abastecimiento, el panel **«Oferta en campo frente al año anterior»** dice «Sin año anterior comparable»: la plataforma solo tiene la campaña 2024–2025.
+3. En `<URL>/carga`, ingresar con `admin` y la contraseña, arrastrar los 12 Excel a **«Subir archivos»** y pulsar **«Subir»**. El portal valida cada uno con el formato de la fuente antes de subirlo al bucket S3.
+4. En `<URL>/estado`, la fase pasa de «Esperando el archivo» (la sincronización con S3 tarda hasta 2 minutos) a «Procesando», con cada etapa (Bronze → Silver → Gold → Modelo → PostgreSQL) y sus segundos, y a «Terminado» unos 5 minutos después.
+5. Comprobar el resultado en el tablero, sin recargar la página: «Producción mensual por cultivo» llega hasta julio de 2026, y el panel de oferta en campo muestra la producción real de espárrago de enero a julio de 2026 frente a los mismos meses de 2025, con su lectura para compras (por debajo de −5 %, asegurar volumen antes; por encima de +5 %, el plan base alcanza). El pronóstico del ingreso a planta no cambia, porque el modelo usa el ingreso a planta y no la producción en campo.
 
-La prueba se puede repetir: cada descarga continúa desde el último mes subido (1, 2, 3, 6 o 12 meses; un lote no pasa de diciembre). En la misma zona de carga también se pueden subir archivos reales, hasta 10 a la vez, que se procesan juntos en una sola corrida: un Excel `.xlsx` de ingreso a planta con el formato de la fuente (cuadro 7 o 64) o un PDF de MIDAGRI con su nombre original: el reporte del Gran Mercado Mayorista de Lima (`...-mercado-mayorista-de-lima-DD-MM-AAAA.pdf`, cambia los paneles del GMML) o el del Mercado de Productores de Santa Anita (`...-mercado-mayorista-de-productores-DD-MM-AAAA.pdf`, cambia la tabla de ese mercado, en la última fila plegada del tablero). Un archivo con otro formato se rechaza con un mensaje que explica el motivo.
+El valor del pronóstico se revisa en la primera fila del tablero con datos reales: el plan del año con su banda de error, el sesgo y el panel «Pronóstico vs real del ingreso a planta, 2019–2024», que compara cada año pronosticado sin verlo con lo que realmente ingresó.
+
+En la misma zona de carga también se pueden subir, hasta 15 a la vez y en una sola corrida, otros archivos reales con su nombre original: un Excel de ingreso a planta (cuadro 7 o 64 de la fuente) o un PDF de MIDAGRI, ya sea el reporte del Gran Mercado Mayorista de Lima (`...-mercado-mayorista-de-lima-DD-MM-AAAA.pdf`, cambia los paneles del GMML) o el del Mercado de Productores de Santa Anita (`...-mercado-mayorista-de-productores-DD-MM-AAAA.pdf`). Un archivo con otro formato se rechaza con un mensaje que explica el motivo.
+
+**Segunda parte: el modelo, con datos sintéticos (unos 6 minutos).** La fuente oficial publica el ingreso a planta una vez al año y aún no incluye 2025, así que ningún dato real nuevo puede mover el pronóstico. Para ver que el modelo ya entrenado se aplica a datos nuevos sin reentrenarse:
+
+1. En `<URL>/estado`, anotar el último dato de ingreso a planta (12/2024), el pronóstico vigente y el mes «entrenado con datos hasta».
+2. En `<URL>/carga`, en «1 · Generar datos sintéticos», elegir los meses (por ejemplo, 3) y pulsar «Descargar .zip»: trae dos Excel (alcachofa y espárrago) con meses simulados de ingreso a planta desde enero de 2025, marcados `DEMO`.
+3. Subir el `.zip` en «2 · Subir archivos». Al terminar, el último dato y el pronóstico vigente avanzan esos meses, el plan muestra los meses «reales» simulados, y el mes de entrenamiento no cambia.
+
+Cada descarga continúa desde el último mes subido (1, 2, 3, 6 o 12 meses; un lote no pasa de diciembre). Estos datos no se usan para entrenar, ni para las métricas, ni para conclusiones de negocio, y se retiran con `infra/aws/retirar_demo.sh`.
 
 `<URL>/api/estado` devuelve lo mismo que la página de estado en JSON, útil para revisar la prueba con un programa o un asistente de IA:
 
@@ -32,8 +42,6 @@ La prueba se puede repetir: cada descarga continúa desde el último mes subido 
 | `modelo.ultimo_registro` | Último mes de ingreso a planta por cultivo |
 | `modelo.pronostico_vigente` | Pronóstico de los 3 meses siguientes: `prom_3a_t` (método recomendado) y `lineal_t` (Spark MLlib) |
 | `modelo.modelo_entrenado_hasta` | Último mes con el que se entrenó el modelo; no cambia al llegar datos |
-
-Los datos sintéticos existen porque la fuente oficial publica el ingreso a planta una vez al año y aún no incluye 2025. No se usan para entrenar el modelo ni para calcular sus métricas, y se retiran después de la evaluación con `infra/aws/retirar_demo.sh`.
 
 Para recrear la plataforma desde cero, seguir las secciones 7 en adelante (entorno local) y la guía de despliegue en AWS ([docs/despliegue_aws.md](docs/despliegue_aws.md)).
 
@@ -294,11 +302,11 @@ El primer arranque tarda unos minutos (Grafana crea su base interna).
 | 4. Pico ago–oct | Ingreso de agosto a octubre / ingreso del año, último año válido de cada cultivo. Indica la capacidad de planta y de compra que se necesita en campaña | Anual | Operaciones de planta |
 | 5. Meta 2023 | Volumen logrado / meta de materia prima de proveedores (alcachofa 21 315 / 25 623 t; espárrago 5 965 / 6 117 t). Valor fijo tomado del Reporte de Sostenibilidad Danper 2023 | Anual | Compras |
 
-La fila incluye además el plan 2025 por mes, el pronóstico frente al valor real de 2019–2024 y el error de cada método por año.
+El selector **Mes** (arriba) cambia los KPI 1 y 2: con un mes elegido muestran el plan y el error histórico de ese mes; «Año» muestra el año completo. Debajo, cada KPI tiene su gráfico: plan por mes con banda de error (KPI 1), pronóstico frente al real 2019–2024 y error por año y método (KPI 2), y sesgo por año con la meta de ±5 % (KPI 3).
 
-**Contenido del tablero:** KPI de abastecimiento, estado del pipeline (última publicación, filas y fecha del último reporte GMML, historial), abastecimiento y precios del GMML, exportaciones de Danper y regionales, producción e ingreso a planta agroindustrial, costos agrícolas por región y, en una fila plegada al final, precios de abarrotes del Mercado de Productores (contexto, no entra al modelo). Filtros: cultivo y región.
+**Contenido del tablero:** a la vista quedan los KPI con sus gráficos, el pronóstico vigente, la oferta en campo frente al año anterior, el último dato, la fecha de entrenamiento del modelo y la producción mensual por cultivo. El resto está en filas plegadas que se abren con un clic: detalle técnico del pipeline (última publicación, filas, último reporte GMML, historial), GMML, exportaciones, otros datos de producción e ingreso a planta, costos agrícolas y precios de abarrotes del Mercado de Productores (contexto, no entra al modelo). Filtros: cultivo, mes y región.
 
-**Demostración del pipeline incremental:** con `python scripts/run_pipeline.py --vigilar` en ejecución, copiar un PDF GMML nuevo a `~/proyecto_danper/datasets/abastecimiento/gmml_<año>/`. En unos 3 minutos cambian "Última publicación en PostgreSQL", "Registros de abastecimiento GMML" y "Último reporte GMML".
+**Demostración del pipeline incremental:** con `python scripts/run_pipeline.py --vigilar` en ejecución, copiar un PDF GMML nuevo a `~/proyecto_danper/datasets/abastecimiento/gmml_<año>/`. En unos 3 minutos cambian, en la fila plegada «Detalle técnico», "Última publicación en PostgreSQL", "Registros de abastecimiento GMML" y "Último reporte GMML".
 
 **Demostración con el modelo:** `python scripts/generar_demo_agroindustria.py --salida /tmp/demo --factor 1.3` crea Excel **sintéticos** de ingreso a planta (enero y febrero del año siguiente al último dato, marcados "DEMO"); es lo mismo que descarga el portal en `/carga`. Al copiarlos a `datasets/agroindustria/` (en AWS: subirlos a `s3://<bucket>/datasets/agroindustria/`), el pipeline los lleva hasta Gold, aplica el modelo guardado y cambian "Último dato de ingreso a planta", el panel "Pronóstico vigente" y el real frente al plan. El script explica cómo retirarlos después. En AWS, la ingesta automática se activa una vez con `sudo bash infra/aws/activar_ingesta.sh`.
 
