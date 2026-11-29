@@ -1,54 +1,178 @@
 {% extends "base.html" %}
-{% block cabecera %}<meta http-equiv="refresh" content="10">{% endblock %}
-{% block titulo %}Estado del pipeline{% endblock %}
-{% block contenido %}
+{% set activo = "estado" %}
 {% set p = e.pipeline %}{% set m = e.modelo %}
-<h1>Estado del pipeline</h1>
-<p class="suave">Se actualiza sola cada 10 segundos. Versión en JSON: <a href="/api/estado">/api/estado</a>.</p>
+{% block cabecera %}<noscript><meta http-equiv="refresh" content="10"></noscript>{% endblock %}
+{% block titulo %}Estado del pipeline{% endblock %}
+{% block estilos %}
+<style>
+  .encabezado { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:24px; }
+  .encabezado .entrada { margin:0; }
+  .vivo { display:inline-flex; align-items:center; gap:8px; font-size:14px; color:var(--tinta-2); }
+  .vivo .punto { width:8px; height:8px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 0 var(--ok);
+                 animation:onda 2.4s ease-out infinite; }
+  @keyframes onda { 0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--ok) 50%, transparent); } 70%, 100% { box-shadow:0 0 0 7px transparent; } }
 
-<section>
-  <h2>Ahora</h2>
-  <table>
-    <tr><th>Fase</th><td><strong>{{ e.fase }}</strong>{% if p.etapa_actual %} · etapa: {{ p.etapa_actual }}{% endif %}</td></tr>
-    <tr><th>Servicio de ingesta</th><td>{{ "activo (revisa S3 cada minuto)" if e.servicio_ingesta_activo else "sin actividad reciente" }}</td></tr>
-    <tr><th>Última revisión</th><td>{{ p.ultima_revision or "-" }}</td></tr>
-  </table>
+  .columnas { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:16px; align-items:start; }
+  .columnas .tarjeta + .tarjeta { margin-top:0; }
+  .ahora { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0; padding:0; overflow:hidden; }
+  .ahora > div { padding:18px 22px; border-left:1px solid var(--linea); }
+  .ahora > div:first-child { border-left:0; }
+  .dato-nombre { font-size:13px; color:var(--tinta-2); margin:0 0 8px; }
+  .dato-valor { font-size:17px; font-weight:600; margin:0; }
+  .dato-nota { font-size:13px; color:var(--tinta-3); margin:4px 0 0; }
+
+  .archivos { list-style:none; padding:0; margin:0; }
+  .archivos li { display:grid; grid-template-columns:auto 1fr; gap:12px; align-items:center; padding:10px 0;
+                 border-top:1px solid var(--linea); }
+  .archivos li:first-child { border-top:0; padding-top:0; }
+  .archivos .tipo { font:600 12px/1 var(--mono); letter-spacing:.03em; padding:6px 8px; border-radius:6px;
+                    background:var(--hundido); color:var(--tinta-2); text-align:center; min-width:64px; }
+  .archivos .tipo.pdf { background:var(--error-fondo); color:var(--error); }
+  .archivos .tipo.xls { background:var(--ok-fondo); color:var(--ok); }
+  .archivos .tipo.demo { background:var(--espera-fondo); color:var(--espera); }
+  .archivos b { font-weight:600; display:block; }
+  .archivos small { color:var(--tinta-3); font-size:13px; overflow-wrap:anywhere; }
+
+  .etapa-barra { width:100%; height:6px; border-radius:3px; background:var(--hundido); overflow:hidden; min-width:60px; }
+  .etapa-barra span { display:block; height:100%; border-radius:3px; background:var(--acento); transform-origin:left;
+                      animation:crece 400ms var(--ease-out) both; }
+  .etapa-barra span.error { background:var(--error); }
+  @keyframes crece { from { transform:scaleX(0); } }
+  td.barra-celda { width:26%; }
+
+  .modelo-resumen { display:flex; flex-wrap:wrap; gap:8px 20px; margin:0 0 16px; color:var(--tinta-2); font-size:15px; }
+  .modelo-resumen b { color:var(--tinta); }
+  .vacio { color:var(--tinta-2); margin:0; }
+  .final { display:flex; justify-content:flex-end; margin-top:20px; }
+
+  @media (max-width:900px) { .columnas { grid-template-columns:1fr; } }
+  @media (max-width:640px) {
+    .ahora { grid-template-columns:1fr; }
+    .ahora > div { border-left:0; border-top:1px solid var(--linea); }
+    .ahora > div:first-child { border-top:0; }
+    td.barra-celda { display:none; }
+  }
+</style>
+{% endblock %}
+{% block contenido %}
+{% set fase = e.fase %}
+{% if fase == "procesando" %}{% set clase, texto = "espera", "Procesando" %}
+{% elif fase == "terminado" %}{% set clase, texto = "ok", "Terminado" %}
+{% elif fase == "error" %}{% set clase, texto = "error", "Error" %}
+{% elif fase.startswith("esperando") %}{% set clase, texto = "espera", "Esperando el archivo" %}
+{% elif fase == "interrumpido" %}{% set clase, texto = "error", "Interrumpido" %}
+{% else %}{% set clase, texto = "", "Sin corridas" %}{% endif %}
+
+<div class="encabezado">
+  <div>
+    <h1>Estado del pipeline</h1>
+    <p class="entrada">Qué llegó por última vez y en qué va su proceso. Datos en JSON: <a href="/api/estado"><code>/api/estado</code></a>.</p>
+  </div>
+  <span class="vivo"><span class="punto" aria-hidden="true"></span>Se actualiza sola</span>
+</div>
+
+<section class="tarjeta ahora" aria-label="Ahora">
+  <div>
+    <p class="dato-nombre">Fase</p>
+    <p class="dato-valor"><span class="chapa {{ clase }}"><span class="punto" aria-hidden="true"></span>{{ texto }}</span></p>
+    {% if p.etapa_actual %}<p class="dato-nota">Etapa: {{ p.etapa_actual | etapa }}</p>
+    {% elif fase.startswith("esperando") %}<p class="dato-nota">Se sincroniza con S3 cada minuto (hasta 2 min).</p>{% endif %}
+  </div>
+  <div>
+    <p class="dato-nombre">Servicio de ingesta</p>
+    <p class="dato-valor">{{ "Activo" if e.servicio_ingesta_activo else "Sin actividad reciente" }}</p>
+    <p class="dato-nota">{{ "Revisa S3 cada minuto" if e.servicio_ingesta_activo else "Las instancias pueden estar apagadas" }}</p>
+  </div>
+  <div>
+    <p class="dato-nombre">Última revisión</p>
+    <p class="dato-valor num">{{ p.ultima_revision | hora_peru("hora") if p.ultima_revision else "-" }}</p>
+    <p class="dato-nota">{% if p.ultima_revision %}{{ p.ultima_revision | hora_peru("fecha") }} · hora de Perú{% endif %}</p>
+  </div>
 </section>
 
-<section>
-  <h2>Última carga recibida</h2>
-  {% if e.ultima_carga %}
-    <p>{{ e.ultima_carga.recibido }} · {{ e.ultima_carga.origen }}</p>
-    <ul>{% for a in e.ultima_carga.archivos %}<li><code>{{ a.archivo }}</code> · {{ a.detalle }}</li>{% endfor %}</ul>
-  {% else %}<p class="suave">Todavía no se cargó ningún archivo desde este portal.</p>{% endif %}
-</section>
+<div class="columnas" style="margin-top:16px">
+  <section class="tarjeta" aria-labelledby="t-carga">
+    <div class="cabeza-tarjeta">
+      <h2 id="t-carga">Última carga recibida</h2>
+      {% if e.ultima_carga %}<span class="tenue num">{{ e.ultima_carga.recibido | hora_peru }}</span>{% endif %}
+    </div>
+    {% if e.ultima_carga %}
+      <ul class="archivos">
+      {% for a in e.ultima_carga.archivos %}{% set tipo, texto = a.archivo | archivo_corto %}
+        <li title="{{ a.archivo }}">
+          <span class="tipo {{ 'pdf' if a.archivo.endswith('.pdf') else ('demo' if tipo == 'Sintético' else 'xls') }}">{{ "PDF" if a.archivo.endswith(".pdf") else ("DEMO" if tipo == "Sintético" else "XLSX") }}</span>
+          <span><b>{{ tipo }} · {{ texto }}</b><small>{{ a.detalle }}</small></span>
+        </li>
+      {% endfor %}
+      </ul>
+    {% else %}<p class="vacio">Todavía no se subió ningún archivo desde este portal.</p>{% endif %}
+  </section>
 
-<section>
-  <h2>Última corrida del pipeline</h2>
-  {% if p.inicio %}
-    <p>Inicio {{ p.inicio }} · fin {{ p.fin or "-" }} · {{ p.segundos or "-" }} s · estado: <strong>{{ p.estado }}</strong></p>
-    {% if p.archivos_nuevos %}<p>Archivos: {% for a in p.archivos_nuevos %}<code>{{ a }}</code> {% endfor %}</p>{% endif %}
-    {% if p.mensaje %}<div class="aviso error">{{ p.mensaje }}</div>{% endif %}
-    <table>
-      <tr><th>Etapa</th><th>Estado</th><th>Segundos</th></tr>
-      {% for s in p.etapas %}<tr><td>{{ s.etapa }}</td><td>{{ s.estado }}</td><td>{{ s.segundos or "-" }}</td></tr>{% endfor %}
-    </table>
-  {% else %}<p class="suave">Sin corridas registradas.</p>{% endif %}
-</section>
+  <section class="tarjeta" aria-labelledby="t-corrida">
+    <div class="cabeza-tarjeta">
+      <h2 id="t-corrida">Última corrida</h2>
+      {% if p.inicio %}<span class="chapa {{ 'ok' if p.estado == 'terminado' else ('error' if p.estado in ('error', 'interrumpido') else 'espera') }}"><span class="punto" aria-hidden="true"></span>{{ p.estado | capitalize }}{% if p.segundos %} · {{ p.segundos | duracion }}{% endif %}</span>{% endif %}
+    </div>
+    {% if p.inicio %}
+      <p class="tenue num">{{ p.inicio | hora_peru }} → {{ p.fin | hora_peru("hora") if p.fin else "en curso" }}{% if p.archivos_nuevos %} · {{ p.archivos_nuevos | length }} {{ "archivo nuevo" if p.archivos_nuevos | length == 1 else "archivos nuevos" }}{% endif %}</p>
+      {% if p.mensaje %}<div class="aviso error" role="alert"><p>{{ p.mensaje }}</p></div>{% endif %}
+      {% set mayor = (p.etapas | map(attribute="segundos") | select | max) if p.etapas | map(attribute="segundos") | select | list else 1 %}
+      <table>
+        <thead><tr><th scope="col">Etapa</th><th scope="col" class="der">Segundos</th><th scope="col" class="barra-celda"><span class="sr">Duración</span></th></tr></thead>
+        <tbody>
+        {% for s in p.etapas %}
+          <tr>
+            <td>{{ s.etapa | etapa }}{% if s.estado != "ok" %} <span class="chapa {{ 'error' if s.estado == 'error' else 'espera' }}">{{ s.estado }}</span>{% endif %}</td>
+            <td class="der num">{{ "%.1f" | format(s.segundos) if s.segundos else "…" }}</td>
+            <td class="barra-celda"><div class="etapa-barra"><span class="{{ 'error' if s.estado == 'error' else '' }}" style="width:{{ ((s.segundos or 0) / mayor * 100) | round(1) }}%; animation-delay:{{ loop.index0 * 60 }}ms"></span></div></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% else %}<p class="vacio">Todavía no hay corridas registradas.</p>{% endif %}
+  </section>
+</div>
 
-<section>
-  <h2>Modelo (resultado que llega al tablero)</h2>
+<section class="tarjeta" aria-labelledby="t-modelo" style="margin-top:16px">
+  <div class="cabeza-tarjeta"><h2 id="t-modelo">Pronóstico que llega al tablero</h2>{% if m %}<span class="tenue num">Aplicado: {{ m.generado_en | hora_peru }}</span>{% endif %}</div>
   {% if m %}
-    <p>Modelo <code>{{ m.modelo }}</code> entrenado con datos hasta <strong>{{ m.modelo_entrenado_hasta }}</strong> (no se reentrena al llegar datos nuevos).
-       Aplicado: {{ m.generado_en }}.</p>
-    <p>Último dato de ingreso a planta:
-      {% for c, f in m.ultimo_registro.items() %}{{ c }} <strong>{{ f[:7] }}</strong>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+    <p class="modelo-resumen">
+      <span>Modelo <b>{{ "regresión lineal" if m.modelo == "lineal" else m.modelo }}</b> de Spark MLlib, entrenado con datos hasta <b>{{ m.modelo_entrenado_hasta | mes }}</b>; no se reentrena al llegar datos.</span>
+      <span>Último dato: {% for c, f in m.ultimo_registro.items() %}{{ c | cultivo }} <b>{{ f | mes }}</b>{% if not loop.last %} · {% endif %}{% endfor %}</span>
+    </p>
     <table>
-      <tr><th>Cultivo</th><th>Mes</th><th>Promedio 3 años (t, recomendado)</th><th>MLlib (t)</th></tr>
-      {% for r in m.pronostico_vigente %}<tr><td>{{ r.cultivo }}</td><td>{{ r.mes }}</td><td>{{ r.prom_3a_t }}</td><td>{{ r[m.modelo ~ "_t"] }}</td></tr>{% endfor %}
+      <thead><tr><th scope="col">Cultivo</th><th scope="col">Mes</th><th scope="col" class="der">Promedio de 3 años (t)</th><th scope="col" class="der">MLlib (t)</th></tr></thead>
+      <tbody>
+      {% for r in m.pronostico_vigente %}
+        <tr><td>{{ r.cultivo | cultivo }}</td><td>{{ r.mes | mes }}</td><td class="der num">{{ r.prom_3a_t | toneladas }}</td><td class="der num">{{ r[m.modelo ~ "_t"] | toneladas }}</td></tr>
+      {% endfor %}
+      </tbody>
     </table>
-  {% else %}<p class="suave">El modelo todavía no se aplicó en este servidor.</p>{% endif %}
+    <p class="tenue" style="margin:12px 0 0">El promedio de 3 años es el método recomendado: tuvo menos error que los modelos de MLlib en la validación 2019–2024.</p>
+  {% else %}<p class="vacio">El modelo todavía no se aplicó en este servidor.</p>{% endif %}
 </section>
 
-<p><a href="/">Ir al tablero</a></p>
+<div class="final"><a class="boton principal" href="/">Ir al tablero
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14m0 0-5-5m5 5-5 5"/></svg></a></div>
+
+<script>
+(function () {
+  // Vuelve a cargar la página solo cuando cambia algo del pipeline (no cada 10 s a ciegas)
+  function huella(e) {
+    const p = e.pipeline || {};
+    return JSON.stringify([e.fase, e.servicio_ingesta_activo, p.estado, p.etapa_actual, (p.etapas || []).length,
+                           p.fin, (e.ultima_carga || {}).recibido, (e.modelo || {}).generado_en]);
+  }
+  let actual = null;
+  function revisar() {
+    fetch("/api/estado", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (e) {
+      const h = huella(e);
+      if (actual !== null && h !== actual) location.reload();
+      actual = h;
+    }).catch(function () {});
+  }
+  revisar();
+  setInterval(revisar, 10000);
+})();
+</script>
 {% endblock %}
