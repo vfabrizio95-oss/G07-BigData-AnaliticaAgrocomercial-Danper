@@ -12,8 +12,11 @@ from pyspark.sql.functions import (
     lit,
     concat_ws,
     lpad,
-    to_date
+    to_date,
+    regexp_extract,
+    row_number
 )
+from pyspark.sql.window import Window
 from pyspark.sql.types import (
     StructType,
     StructField,
@@ -195,18 +198,28 @@ def limpiar_datos(df):
 # ==========================================
 
 def agregar_periodos(df):
-    # Regla inferida de los archivos 2024-2025:
-    # columnas 4-8 = AGO-DIC 2024
-    # columnas 9-20 = ENE-DIC 2025
+    # Cada archivo es una campaña agrícola (agosto a julio) y su año sale
+    # del nombre: "PROVINCIA VIRU_2025-2026.xlsx" -> campaña que empieza en 2025.
+    #   columnas 4-8  = AGO-DIC del año de inicio
+    #   columnas 9-20 = ENE-DIC del año siguiente
+    # Las columnas 16-20 repiten meses de la campaña siguiente; ver
+    # quitar_meses_repetidos().
+
+    df = df.withColumn(
+        "campana_inicio",
+        regexp_extract(
+            col("archivo_origen"), r"_(\d{4})-\d{4}", 1
+        ).cast("int")
+    )
 
     df = df.withColumn(
         "anio",
         when(
             col("columna_origen").between(4, 8),
-            lit(2024)
+            col("campana_inicio")
         ).when(
             col("columna_origen").between(9, 20),
-            lit(2025)
+            col("campana_inicio") + 1
         ).otherwise(lit(None).cast("int"))
     )
 
@@ -247,6 +260,33 @@ def agregar_periodos(df):
             "yyyy-MM-dd"
         )
     )
+
+    return df
+
+
+def quitar_meses_repetidos(df):
+    # Un mismo mes puede venir en dos campañas: agosto y setiembre de 2025
+    # están al final del archivo 2024-2025 y al inicio del 2025-2026. Se
+    # conserva el valor de la campaña más reciente, que es la que corresponde
+    # a ese mes; si esa campaña no lo trae, queda el de la anterior.
+    clave = [
+        "provincia", "distrito", "codigo_cultivo",
+        "variable", "periodo"
+    ]
+
+    ventana = Window.partitionBy(*clave).orderBy(
+        col("campana_inicio").desc()
+    )
+
+    antes = df.count()
+
+    df = (
+        df.withColumn("_orden", row_number().over(ventana))
+        .filter(col("_orden") == 1)
+        .drop("_orden")
+    )
+
+    print("Meses repetidos entre campañas descartados:", antes - df.count())
 
     return df
 
@@ -422,6 +462,7 @@ def main():
 
         df = limpiar_datos(df)
         df = agregar_periodos(df)
+        df = quitar_meses_repetidos(df)
 
         total = validar_datos(df)
 
