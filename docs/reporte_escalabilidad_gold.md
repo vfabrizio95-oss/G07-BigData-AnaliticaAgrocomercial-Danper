@@ -15,8 +15,10 @@ caché de Spark el tiempo de consultas repetidas.
 - Equipo: Intel Core i7-6700HQ (4 núcleos físicos, 8 hilos), 15 GB de RAM, Ubuntu 24.04.
 - Apache Spark 3.5.1 en modo `local[n]`, driver con 4 GB.
 - HDFS 3.3.6 de un solo nodo.
-- Las cifras finales se toman en el cluster AWS con el mismo script, variando
-  1, 2 y 3 workers (`--executores 1 2 3 --entorno aws`).
+- Las cifras de escalabilidad horizontal se tomaron el 26/11/2026 en el cluster
+  de AWS con el mismo script, variando 1, 2 y 3 workers
+  (`--executores 1 2 3 --entorno aws`); están en la sección «Resultados en el
+  cluster de AWS».
 
 ## Método
 
@@ -105,6 +107,52 @@ caché de Spark el tiempo de consultas repetidas.
   consultas casi no depende del tamaño de los datos. En ×1000, preparar la caché
   más una ejecución (12 s) ya cuesta menos que una ejecución sin caché (20 s).
 
+## Resultados en el cluster de AWS (26/11/2026)
+
+Cluster de 1 master y 3 workers `m7i-flex.large` (2 vCPU y 8 GB cada uno) en
+Amazon EC2, Spark 3.5.1 sobre YARN y HDFS con 3 DataNodes y replicación 2. Cada
+executor usa 2 núcleos y 4 GB, uno por worker. Las filas del CSV tienen
+`entorno=aws`.
+
+### Paralelismo creciente en el cluster (×1000)
+
+| Workers (executors) | Núcleos | Tiempo (mediana) | Mín. – máx. | Tiempo de executors | Shuffle escrito | Aceleración | Eficiencia |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 2 | 56,0 s | 53,2 – 57,6 s | 102 s | 534 MB | 1,0× | 100 % |
+| 2 | 4 | 33,8 s | 32,4 – 36,1 s | 109 s | 557 MB | 1,66× | 83 % |
+| 3 | 6 | 24,0 s | 23,3 – 28,7 s | 109 s | 568 MB | 2,34× | 78 % |
+
+Las tres configuraciones producen las mismas 11 208 000 filas de salida a partir
+de 78 515 000 filas de entrada.
+
+### Volumen creciente en el cluster (3 workers)
+
+| Factor | Filas de entrada | Filas de salida | Tiempo (mediana) | Tiempo de executors | Shuffle escrito | Memoria pico |
+|---|---:|---:|---:|---:|---:|---:|
+| ×1 | 78 515 | 11 208 | 5,5 s | 2,7 s | 0,7 MB | 292 MB |
+| ×10 | 785 150 | 112 080 | 7,1 s | 7,6 s | 6,3 MB | 446 MB |
+| ×100 | 7 851 500 | 1 120 800 | 13,1 s | 18,7 s | 53 MB | 1 036 MB |
+| ×1000 | 78 515 000 | 11 208 000 | 24,0 s | 109 s | 568 MB | 948 MB |
+
+En ×100 se pidieron 4 executors, uno más de los que caben en el cluster (3
+workers de 2 núcleos); una de las tres mediciones esperó recursos de YARN y tardó
+707,6 s. La mediana (13,1 s) no se ve afectada, pero es la única fila con esa
+configuración.
+
+### Interpretación de AWS
+
+- **Escalabilidad horizontal:** con ×1000, agregar workers reduce el tiempo de
+  56,0 a 24,0 s (2,34 veces con 3 workers, eficiencia del 78 %). La pérdida
+  respecto de 3,0× corresponde a la coordinación de YARN y al shuffle por la red
+  entre máquinas: el tiempo de executors casi no cambia (102 a 109 s), es decir,
+  el trabajo total es el mismo y solo se reparte.
+- **Frente al equipo local:** con 3 workers (6 núcleos en total) el cluster tarda
+  24,0 s, menos que la mejor configuración local (31,0 s con 4 núcleos), porque
+  cada worker aporta núcleos físicos, disco y DataNode propios.
+- **Volumen:** con 1 000 veces más datos el tiempo crece 4,3 veces (de 5,5 a
+  24,0 s), menos que en local (6,8 veces), porque el trabajo se reparte en 3
+  máquinas.
+
 ## Cómo se ejecuta en el cluster AWS
 
 - **Dónde corre:** el script se ejecuta en el master, donde están el driver de
@@ -131,8 +179,9 @@ caché de Spark el tiempo de consultas repetidas.
 
 ## Limitaciones
 
-- Medición local en una sola máquina: valida el método, no la escalabilidad
-  horizontal. Esa se mide en AWS variando el número de workers.
+- La medición local, en una sola máquina, valida el método; la escalabilidad
+  horizontal se midió en AWS con 1, 2 y 3 workers. Con 3 workers no se puede
+  saber si un cuarto seguiría mejorando en la misma proporción.
 - Se mide la etapa Silver → Gold con un trabajo representativo, no las 26
   tablas de `procesamiento_gold.py` ni el recorrido desde Bronze. Las réplicas
   romperían las validaciones de unicidad de Gold.

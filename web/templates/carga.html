@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% set activo = "carga" %}
+{% block titulo %}Cargar datos{% endblock %}
+{% block estilos %}
+<style>
+  .encabezado { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+  .encabezado form { margin:0; flex:none; }
+  .rejilla { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); gap:20px; align-items:start; }
+  .rejilla .tarjeta + .tarjeta { margin-top:0; }
+  .paso { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; margin-right:8px;
+          font:600 13px/1 var(--mono); color:var(--tierra); border:1px solid color-mix(in srgb, var(--tierra) 45%, transparent);
+          vertical-align:2px; }
+  .opcional { font-size:13px; font-weight:500; color:var(--tinta-3); }
+  .tarjeta > p { color:var(--tinta-2); }
+  .acciones { display:grid; gap:12px; }
+  .acciones .campo { margin:0; }
+  .acciones .boton { justify-self:start; }
+  .cargados { margin:20px 0 0; padding:16px 0 0; border-top:1px dashed var(--linea); }
+  .cargados ul { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
+
+  .tipos { display:grid; gap:10px; margin:4px 0 18px; padding:0; list-style:none; }
+  .tipos li { display:grid; grid-template-columns:44px 1fr; gap:12px; align-items:start; font-size:15px; color:var(--tinta-2); }
+  .tipos b { color:var(--tinta); font-weight:600; }
+  .formato { display:grid; place-items:center; height:28px; border-radius:6px; font:600 12px/1 var(--mono); letter-spacing:.04em; }
+  .formato.pdf { background:var(--error-fondo); color:var(--error); }
+  .formato.xls { background:var(--ok-fondo); color:var(--ok); }
+
+  .zona { display:grid; justify-items:center; gap:6px; text-align:center; padding:30px 20px; cursor:pointer;
+          border:1.5px dashed var(--linea); border-radius:var(--radio); background:var(--papel);
+          transition:border-color .15s, background-color .15s; }
+  @media (hover:hover) and (pointer:fine) { .zona:hover { border-color:var(--tinta-3); } }
+  .zona.encima { border-color:var(--acento); border-style:solid; background:color-mix(in srgb, var(--acento) 8%, var(--papel)); }
+  .zona svg { color:var(--acento); transition:transform 200ms var(--ease-out); }
+  .zona.encima svg { transform:translateY(-3px); }
+  .zona strong { font-size:16px; }
+  .zona span { color:var(--tinta-2); font-size:14px; }
+  .lista { list-style:none; padding:0; margin:12px 0 0; display:grid; gap:6px; }
+  .lista li { display:flex; align-items:center; gap:10px; padding:6px 6px 6px 12px; border:1px solid var(--linea);
+              border-radius:var(--radio-chico); background:var(--superficie); }
+  .lista li.nuevo { animation:entra 200ms var(--ease-out); }
+  .lista .nombre { flex:1; min-width:0; overflow-wrap:anywhere; font-size:14px; }
+  .lista .peso { color:var(--tinta-3); font-size:13px; white-space:nowrap; }
+  .lista button { flex:none; width:36px; height:36px; display:grid; place-items:center; border:0; border-radius:6px;
+                  background:transparent; color:var(--tinta-2); cursor:pointer; }
+  .lista button:hover { background:var(--error-fondo); color:var(--error); }
+  @keyframes entra { from { opacity:0; transform:translateY(-3px); } }
+  .pie-carga { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-top:16px; }
+  .pie-carga .tenue { margin:0; }
+
+  @media (max-width:900px) { .rejilla { grid-template-columns:1fr; } }
+  @media (max-width:560px) {
+    .encabezado { flex-direction:column; gap:0; margin-bottom:20px; }
+    .encabezado .entrada { margin-bottom:16px; }
+    .acciones .boton, .pie-carga .boton { width:100%; }
+  }
+</style>
+{% endblock %}
+{% block contenido %}
+<div class="encabezado">
+  <div>
+    <h1>Cargar datos</h1>
+    <p class="entrada">Sube reportes reales o datos sintéticos. El tablero se actualiza solo en unos 6 minutos;
+      puedes seguirlo en <a href="/estado">Estado del pipeline</a>.</p>
+  </div>
+  <form method="post" action="/carga/salir"><button class="boton secundario" type="submit">Cerrar sesión</button></form>
+</div>
+
+<div class="rejilla">
+  <section class="tarjeta" aria-labelledby="t-sinteticos">
+    <div class="cabeza-tarjeta"><h2 id="t-sinteticos"><span class="paso">1</span>Generar datos sintéticos</h2><span class="opcional">Opcional</span></div>
+    <p>Meses simulados de ingreso a planta de alcachofa y espárrago, calculados a partir de los datos reales.
+      Se descargan en un .zip para subirlo en el paso 2.</p>
+    <form method="post" action="/carga/sinteticos" class="acciones">
+      <div class="campo">
+        <label for="meses">Meses de datos sintéticos a generar</label>
+        <select id="meses" name="meses">
+          {% for n in meses_sinteticos %}<option value="{{ n }}"{% if n == 3 %} selected{% endif %}>{{ n }} {{ "mes" if n == 1 else "meses" }}</option>{% endfor %}
+        </select>
+      </div>
+      <button class="boton secundario" type="submit">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
+        Descargar .zip
+      </button>
+    </form>
+    <p class="tenue" style="margin:12px 0 0">Cada descarga sigue desde el último mes ya subido y no pasa de diciembre. Los archivos llevan «DEMO» en el nombre y no se usan para entrenar el modelo.</p>
+    {% if demos %}
+    <div class="cargados">
+      <span class="etiqueta">Ya subidos</span>
+      <ul>{% for d in demos %}{% set tipo, texto = d | archivo_corto %}<li class="chapa" title="{{ d }}">{{ texto }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="tarjeta" aria-labelledby="t-subir">
+    <div class="cabeza-tarjeta"><h2 id="t-subir"><span class="paso">2</span>Subir archivos</h2></div>
+    <ul class="tipos">
+      <li><span class="formato pdf">PDF</span><span><b>Reportes de MIDAGRI</b> con su nombre original: el diario del Gran Mercado Mayorista de Lima o el del Mercado de Productores.</span></li>
+      <li><span class="formato xls">XLSX</span><span><b>Producción agrícola</b>: los Excel provinciales de la Gerencia Regional de Agricultura con su nombre original (por ejemplo, <code>PROVINCIA VIRU_2025-2026.xlsx</code>).</span></li>
+      <li><span class="formato xls">XLSX</span><span><b>Ingreso a planta</b>: el Excel de la Gerencia Regional de Agricultura o los sintéticos del paso 1 (el .zip se puede subir tal cual).</span></li>
+    </ul>
+    <form id="form-archivos" method="post" action="/carga/archivo" enctype="multipart/form-data">
+      <div id="zona" class="zona" tabindex="0" role="button" aria-describedby="zona-ayuda">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 14v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/></svg>
+        <strong>Arrastra los archivos aquí</strong>
+        <span id="zona-ayuda">o haz clic para elegirlos · hasta {{ max_archivos }} archivos, {{ max_mb }} MB cada uno</span>
+      </div>
+      <input id="archivos" name="archivos" type="file" accept=".pdf,.xlsx,.zip" multiple hidden>
+      <ul id="lista" class="lista" aria-live="polite"></ul>
+      <div id="aviso" class="aviso error" role="alert" hidden><p></p></div>
+      <div class="pie-carga">
+        <p class="tenue">Un archivo que ya se subió antes no se vuelve a procesar.</p>
+        <button id="enviar" class="boton principal" type="submit" disabled>Subir archivos</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<script>
+(function () {
+  const MAX_ARCHIVOS = {{ max_archivos }}, MAX_MB = {{ max_mb }}, MAX_TOTAL_MB = {{ max_total_mb }};
+  const zona = document.getElementById("zona"), entrada = document.getElementById("archivos");
+  const lista = document.getElementById("lista"), aviso = document.getElementById("aviso");
+  const enviar = document.getElementById("enviar");
+  let elegidos = [], recien = new Set();
+
+  function mostrarAviso(texto) { aviso.querySelector("p").textContent = texto; aviso.hidden = !texto; }
+  function peso(bytes) { return bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1048576).toFixed(1) + " MB"; }
+
+  function sincronizar() {
+    // El formulario envía lo que haya en el campo: se rearma con la lista acumulada
+    const dt = new DataTransfer();
+    elegidos.forEach(function (f) { dt.items.add(f); });
+    entrada.files = dt.files;
+    lista.innerHTML = "";
+    elegidos.forEach(function (f, i) {
+      const li = document.createElement("li");
+      if (recien.has(f)) li.className = "nuevo";
+      const nombre = document.createElement("span"); nombre.className = "nombre"; nombre.textContent = f.name;
+      const tam = document.createElement("span"); tam.className = "peso"; tam.textContent = peso(f.size);
+      const quitar = document.createElement("button");
+      quitar.type = "button"; quitar.setAttribute("aria-label", "Quitar " + f.name); quitar.title = "Quitar";
+      quitar.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+      quitar.addEventListener("click", function () { elegidos.splice(i, 1); mostrarAviso(""); sincronizar(); });
+      li.append(nombre, tam, quitar);
+      lista.appendChild(li);
+    });
+    const totalMb = elegidos.reduce(function (s, f) { return s + f.size; }, 0) / 1048576;
+    enviar.disabled = elegidos.length === 0 || totalMb > MAX_TOTAL_MB;
+    enviar.textContent = elegidos.length === 0 ? "Subir archivos"
+      : "Subir " + elegidos.length + (elegidos.length === 1 ? " archivo" : " archivos");
+    if (totalMb > MAX_TOTAL_MB) mostrarAviso("Entre todos superan " + MAX_TOTAL_MB + " MB: quita alguno.");
+    recien.clear();  // solo los recién agregados entran con animación
+  }
+
+  function agregar(archivos) {
+    const rechazados = [];
+    Array.from(archivos).forEach(function (f) {
+      if (!/\.(pdf|xlsx|zip)$/i.test(f.name)) { rechazados.push(f.name + ": solo PDF, Excel .xlsx o .zip"); return; }
+      if (f.size > MAX_MB * 1048576) { rechazados.push(f.name + ": supera " + MAX_MB + " MB"); return; }
+      if (elegidos.some(function (e) { return e.name === f.name && e.size === f.size; })) return;
+      if (elegidos.length >= MAX_ARCHIVOS) { rechazados.push(f.name + ": máximo " + MAX_ARCHIVOS + " archivos por carga"); return; }
+      elegidos.push(f); recien.add(f);
+    });
+    mostrarAviso(rechazados.length ? "No se agregaron: " + rechazados.join(" · ") : "");
+    sincronizar();
+  }
+
+  zona.addEventListener("click", function () { entrada.click(); });
+  zona.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); entrada.click(); } });
+  entrada.addEventListener("change", function () { agregar(entrada.files); });
+  ["dragenter", "dragover"].forEach(function (tipo) {
+    zona.addEventListener(tipo, function (e) { e.preventDefault(); zona.classList.add("encima"); });
+  });
+  ["dragleave", "drop"].forEach(function (tipo) {
+    zona.addEventListener(tipo, function (e) { e.preventDefault(); zona.classList.remove("encima"); });
+  });
+  zona.addEventListener("drop", function (e) { agregar(e.dataTransfer.files); });
+  // Si se suelta fuera de la zona, el navegador no abre el archivo
+  window.addEventListener("dragover", function (e) { e.preventDefault(); });
+  window.addEventListener("drop", function (e) { e.preventDefault(); });
+  document.getElementById("form-archivos").addEventListener("submit", function () {
+    sincronizar();  // por si el selector se cerró sin elegir y vació el campo
+    enviar.disabled = true; enviar.textContent = "Subiendo…";
+  });
+})();
+</script>
+{% endblock %}
