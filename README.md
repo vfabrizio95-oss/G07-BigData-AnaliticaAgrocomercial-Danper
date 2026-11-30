@@ -2,21 +2,21 @@
 
 ## Aplicación en vivo: cómo probarla
 
-La plataforma está desplegada en AWS (cluster de 1 master y 3 workers en Amazon EC2, Amazon RDS y Amazon S3) y se puede probar sin instalar nada. La **URL** y la **contraseña** de la carga de datos están en el informe del proyecto (anexo «Acceso a la plataforma en vivo»), porque este repositorio es público; aquí aparecen como `<URL>` y `<CONTRASEÑA>`.
+La plataforma está desplegada en AWS (cluster de 1 master y 3 workers en Amazon EC2, Amazon RDS y Amazon S3) y se puede probar sin instalar nada. Dirección pública: **https://dq7veg861wtpu.cloudfront.net**. La **contraseña** de la carga de datos está en el informe del proyecto (anexo «Acceso a la plataforma en vivo»), porque este repositorio es público; aquí aparece como `<CONTRASEÑA>`.
 
 | Qué | Dirección | Acceso |
 |---|---|---|
-| Tablero (Grafana) | `<URL>/` | Libre, solo lectura |
-| Carga de datos nuevos | `<URL>/carga` | Usuario `admin` y `<CONTRASEÑA>` |
-| Estado del pipeline | `<URL>/estado` | Libre; se actualiza sola cada 10 s |
-| Estado en JSON | `<URL>/api/estado` | Libre |
+| Tablero (Grafana) | [https://dq7veg861wtpu.cloudfront.net/](https://dq7veg861wtpu.cloudfront.net/) | Libre, solo lectura |
+| Carga de datos nuevos | [https://dq7veg861wtpu.cloudfront.net/carga](https://dq7veg861wtpu.cloudfront.net/carga) | Usuario `admin` y `<CONTRASEÑA>` |
+| Estado del pipeline | [https://dq7veg861wtpu.cloudfront.net/estado](https://dq7veg861wtpu.cloudfront.net/estado) | Libre; se actualiza sola cada 10 s |
+| Estado en JSON | [https://dq7veg861wtpu.cloudfront.net/api/estado](https://dq7veg861wtpu.cloudfront.net/api/estado) | Libre |
 
 **Primera parte: datos reales (unos 8 minutos).**
 
 1. Descargar de la Gerencia Regional de Agricultura de La Libertad los 12 Excel provinciales de la campaña agrícola más reciente, **2025–2026** ([agrolalibertad.gob.pe › Estadísticas agropecuarias › Agrícola › 2025-2026](https://agrolalibertad.gob.pe/estadisticas-agropecuarias-agricola-2025-2026/)), sin cambiarles el nombre (`PROVINCIA VIRU_2025-2026.xlsx`, etc.). El archivo consolidado `La Libertad_2025-2026.xlsx` no se usa.
-2. En el tablero (`<URL>/`), fila de abastecimiento, el panel **«Oferta en campo frente al año anterior»** dice «Sin año anterior comparable»: la plataforma solo tiene la campaña 2024–2025.
-3. En `<URL>/carga`, ingresar con `admin` y la contraseña, arrastrar los 12 Excel a **«Subir archivos»** y pulsar **«Subir»**. El portal valida cada uno con el formato de la fuente antes de subirlo al bucket S3.
-4. En `<URL>/estado`, la fase pasa de «Esperando el archivo» (la sincronización con S3 tarda hasta 2 minutos) a «Procesando», con cada etapa (Bronze → Silver → Gold → Modelo → PostgreSQL) y sus segundos, y a «Terminado» unos 5 minutos después.
+2. En el [tablero](https://dq7veg861wtpu.cloudfront.net/), fila de abastecimiento, el panel **«Oferta en campo frente al año anterior»** dice «Sin año anterior comparable»: la plataforma solo tiene la campaña 2024–2025.
+3. En [/carga](https://dq7veg861wtpu.cloudfront.net/carga), ingresar con `admin` y la contraseña, arrastrar los 12 Excel a **«Subir archivos»** y pulsar **«Subir»**. El portal valida cada uno con el formato de la fuente antes de subirlo al bucket S3.
+4. En [/estado](https://dq7veg861wtpu.cloudfront.net/estado), la fase pasa de «Esperando el archivo» (la sincronización con S3 tarda hasta 2 minutos) a «Procesando», con cada etapa (Bronze → Silver → Gold → Modelo → PostgreSQL) y sus segundos, y a «Terminado» unos 5 minutos después.
 5. Comprobar el resultado en el tablero, sin recargar la página: «Producción mensual por cultivo» llega hasta julio de 2026, y el panel de oferta en campo muestra la producción real de espárrago de enero a julio de 2026 frente a los mismos meses de 2025, con su lectura para compras (por debajo de −5 %, asegurar volumen antes; por encima de +5 %, el plan base alcanza). El pronóstico del ingreso a planta no cambia, porque el modelo usa el ingreso a planta y no la producción en campo.
 
 El valor del pronóstico se revisa en la primera fila del tablero con datos reales: el plan del año con su banda de error, el sesgo y el panel «Pronóstico vs real del ingreso a planta, 2019–2024», que compara cada año pronosticado sin verlo con lo que realmente ingresó.
@@ -25,13 +25,13 @@ En la misma zona de carga también se pueden subir, hasta 15 a la vez y en una s
 
 **Segunda parte: el modelo, con datos sintéticos (unos 6 minutos).** La fuente oficial publica el ingreso a planta una vez al año y aún no incluye 2025, así que ningún dato real nuevo puede mover el pronóstico. Para ver que el modelo ya entrenado se aplica a datos nuevos sin reentrenarse:
 
-1. En `<URL>/estado`, anotar el último dato de ingreso a planta (12/2024), el pronóstico vigente y el mes «entrenado con datos hasta».
-2. En `<URL>/carga`, en «1 · Generar datos sintéticos», elegir los meses (por ejemplo, 3) y pulsar «Descargar .zip»: trae dos Excel (alcachofa y espárrago) con meses simulados de ingreso a planta desde enero de 2025, marcados `DEMO`.
+1. En [/estado](https://dq7veg861wtpu.cloudfront.net/estado), anotar el último dato de ingreso a planta (12/2024), el pronóstico vigente y el mes «entrenado con datos hasta».
+2. En [/carga](https://dq7veg861wtpu.cloudfront.net/carga), en «1 · Generar datos sintéticos», elegir los meses (por ejemplo, 3) y pulsar «Descargar .zip»: trae dos Excel (alcachofa y espárrago) con meses simulados de ingreso a planta desde enero de 2025, marcados `DEMO`.
 3. Subir el `.zip` en «2 · Subir archivos». Al terminar, el último dato y el pronóstico vigente avanzan esos meses, el plan muestra los meses «reales» simulados, y el mes de entrenamiento no cambia.
 
 Cada descarga continúa desde el último mes subido (1, 2, 3, 6 o 12 meses; un lote no pasa de diciembre). Estos datos no se usan para entrenar, ni para las métricas, ni para conclusiones de negocio, y se retiran con `infra/aws/retirar_demo.sh`.
 
-`<URL>/api/estado` devuelve lo mismo que la página de estado en JSON, útil para revisar la prueba con un programa o un asistente de IA:
+[/api/estado](https://dq7veg861wtpu.cloudfront.net/api/estado) devuelve lo mismo que la página de estado en JSON, útil para revisar la prueba con un programa o un asistente de IA:
 
 | Campo | Significado |
 |---|---|
